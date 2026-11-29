@@ -20,7 +20,7 @@ function hl(code){
   }).join('\n');
 }
 const clone = o => JSON.parse(JSON.stringify(o));
-const blankCfg = () => ({ mode: 'one', sel: 0, option: '', rowOption: 'rcards', preset: 'excel', colors: clone(KV_EXCEL), ink: clone(KV_INK_DEF), refPos: 'below', band: 2, table: '', folder: 'KPI Visuals', trendCol: "'Date'[Month Start]", periods: 12, scoreTable: 'KPI Scorecard', htmlW: KV_HTML_W, htmlH: KV_HTML_H, htmlLayout: 'auto', fnDate: "'Date'[Date]", fnAsOf: '', fnStyle: 'summary', fnOut: 'html', fnCompare: 'mom', fnDays: 30, fnW: '', fnH: '', asFn: false });
+const blankCfg = () => ({ mode: 'one', sel: 0, option: '', rowOption: 'rcards', preset: 'excel', colors: clone(KV_EXCEL), ink: clone(KV_INK_DEF), refPos: 'below', band: 2, table: '', folder: 'KPI Visuals', trendCol: "'Date'[Month Start]", periods: 12, scoreTable: 'KPI Scorecard', htmlW: KV_HTML_W, htmlH: KV_HTML_H, htmlLayout: 'auto', fnDate: "'Date'[Date]", fnAsOf: '', fnStyle: 'summary', fnOut: 'html', fnCompare: 'mom', fnDays: 30, fnW: '', fnH: '', asFn: false, winCompare: 'prior', winTable: 'Date Slicer' });
 const state = { example: false, model: null, kpis: [], cfg: blankCfg(), out: {} };
 const FIELDS = ['label', 'measure', 'format', 'better', 'target', 'compare', 'compareLabel', 'pv.value', 'pv.target', 'pv.compare', 'pv.trend'];
 // field paths: 'label', 'pv.value', 'ctx.0.ref'
@@ -414,6 +414,32 @@ function kvOptionSteps(id, kpis, cfg){
       G.push({ title: 'Add the visual', steps: [newCard, 'Drag <b>' + esc(m) + '</b> into the <b>Data</b> field well.'] });
       G.push({ title: 'Format it', tip, steps: [callout].concat(refLabel(k), ctxLabels(k), rightSteps) });
       G.push(finish(kvMName(k, 'Status Label'), wide('250 &times; 150', '340 &times; 110'))); break;
+    case 'cardwin': {
+      const P = kvInk(cfg), st = esc(qName(kvWinTable(cfg)) + '[Date]'), N = s => kvMName(k, s), mode = kvWinCompare(k, cfg);
+      const labs = [[N('Latest Month'), N('Latest Month Label'), ''], [N('Comparison'), N('Comparison Label'), ''], [N('Window Var %'), N('Window Var Label'), N('Window Status Color')]];
+      G.push({ title: 'Add the date slicer', steps: [
+        'Select an empty spot, then select <b>Slicer</b> in the Visualizations pane. Drag <b>' + st + '</b> into its <b>Field</b> well.',
+        FP('Visual &gt; Slicer settings &gt; Options') + ': set Style to <b>Relative date</b> and pick a default, like <b>Last 12 Months</b>. Or pick <b>Between</b> to choose a from and to date.',
+        FP('Visual &gt; Slicer header') + ': name it, like &ldquo;Months to highlight&rdquo;.',
+        'This slicer only changes which months the card counts and highlights. ' + esc(kvWinTable(cfg)) + ' has no relationships, so other visuals ignore it.'] });
+      G.push({ title: 'Add the card', steps: [newCard,
+        'Drag ' + B(N('Selected Months')) + ' into the <b>Data</b> well. Double-click it in the well and rename it ' + esc(kvName(k)) + '.',
+        'Drag <b>' + trend + '</b> into the card&rsquo;s <b>Trend axis</b> well (some versions call it Trend). The card draws one column per month.'] });
+      G.push({ title: 'Format the card', tip, steps: [
+        FP('Visual &gt; Callout value') + ': Display units <b>None</b> and 0 decimal places, so it shows the full value. Font color ' + P.text + '.',
+        FP('Visual &gt; Label') + ' (the name under the value): turn it off. The title names the KPI.',
+        FP('Visual &gt; Reference labels') + ': add three labels. For their values (Data) pick, in order, ' + labs.map(x => B(x[0])).join(', ') + '.',
+        'For each label&rsquo;s <b>Title</b>, set Content to <b>Custom</b> and for the text, ' + FX(labs[0][1]) + ' (then ' + B(labs[1][1]) + ' and ' + B(labs[2][1]) + ' for the other two). They read like &ldquo;Jul-2026&rdquo;, ' + (mode === 'prior' ? '&ldquo;Jun-2026&rdquo; and &ldquo;vs Jun-2026&rdquo;' : mode === 'target' ? '&ldquo;Target&rdquo; and &ldquo;vs target&rdquo;' : '&ldquo;' + esc(kvWinCmpName(k)) + '&rdquo; and &ldquo;vs ' + esc(kvWinCmpName(k).toLowerCase()) + '&rdquo;') + '.',
+        'Make the labels&rsquo; titles and values ' + P.muted + ', a lighter grey than the callout. For the third label&rsquo;s value color, ' + FX(labs[2][2]) + ', so the % shows good or bad.',
+        FP('Visual &gt; Cards &gt; Layout') + ': Arrangement <b>Horizontal</b>, Order <b>Callout, Reference labels</b>, then the chart. ' + FP('Visual &gt; Reference labels layout') + ': Arrangement <b>Rows</b>, Style <b>Tabular</b>, vertical alignment <b>Middle</b>. The labels sit right of the value and the columns go under both.',
+        FP('Visual &gt; Trend') + ' (or Chart): chart type <b>Column</b>; turn off the axes, data labels and legend. For the series color, ' + FX(N('Window Bar Color')) + '. The picked months turn ' + P.accent + ' and the rest ' + P.track + '.',
+        FP('General &gt; Title') + ': turn it on, type ' + esc(kvName(k)) + ' and make it your accent color (' + P.accent + '). Turn on <b>Subtitle</b> and for its text, ' + FX(N('Window Subtitle')) + '.'] });
+      G.push({ title: 'Finish', steps: [
+        'Drag the corners until nothing is cut off; about 400 &times; 240 pixels works. To set it exactly, use ' + FP('General &gt; Properties &gt; Size') + '.',
+        'Test it: move the slicer. The callout total, the subtitle and the highlighted columns change together, and the trend keeps every month.',
+        'The labels compare the latest picked month' + (mode === 'prior' ? ' with the month before, to the same day.' : mode === 'target' ? ' with its target for the same dates.' : ' with ' + esc(kvWinCmpName(k).toLowerCase()) + ' for the same dates.') + ' To compare with something else, change <b>Compare the latest month with</b> above and apply the script again.'] });
+      break;
+    }
     case 'core':
       G.push({ title: 'Add the card', steps: [newCard, 'Drag <b>' + esc(m) + '</b> into the <b>Data</b> field well.'] });
       G.push({ title: 'Format the card', tip, steps: [callout].concat(status(k) ? refLabel(k) : [], rightSteps) });
@@ -479,7 +505,7 @@ function renderBuild(){
   const plan = kvPlan(kpis, state.cfg, o.id), fn = o.id === 'fnlib';
   const nf = fn ? kvfLibrary(state.cfg).length : 0;
   $('buildKind').textContent = fn ? (plan.length ? 'The script adds ' + (nf > 1 ? nf + ' functions' : 'one function') + ' to your model, with your colors from Step 4, and ' + plan.length + ' measure' + (plan.length > 1 ? 's that use' : ' that uses') + (nf > 1 ? ' them' : ' it') + '. After that, each new card is a one-line measure.' : kvName(kpis[0]) + ' has no ' + (kvfStyle(state.cfg).need === 'target' ? 'target' : 'target or comparison') + ', so it gets no ' + kvfStyle(state.cfg).name.toLowerCase() + '. Pick another card.')
-    : plan.length ? 'The script adds ' + plan.length + ' measure' + (plan.length > 1 ? 's' : '') + (o.id === 'rtable' ? ' and the scorecard table' : '') + ' to your model. Below the script, step-by-step setup in Power BI says where each one goes.' : 'Nothing to add to your model. The steps below set it up in Power BI.';
+    : plan.length ? 'The script adds ' + plan.length + ' measure' + (plan.length > 1 ? 's' : '') + (o.id === 'rtable' ? ' and the scorecard table' : o.id === 'cardwin' ? ' and the slicer’s date table (' + kvWinTable(state.cfg) + ')' : '') + ' to your model. Below the script, step-by-step setup in Power BI says where each one goes.' : 'Nothing to add to your model. The steps below set it up in Power BI.';
   const fs = kvfStyle(state.cfg);
   const fc = kvFnCfg(o.id, state.cfg), fnSpark = !fn && !!fc && kvfStyle(fc).dates;
   document.querySelectorAll('#buildCfg .fnf').forEach(el => { el.hidden = !fn || (el.classList.contains('fnd') && !fs.dates); });
@@ -494,6 +520,14 @@ function renderBuild(){
   const spark = plan.some(m => (/Sparkline/.test(m.name) && !m.fn) || m.usesTrend);
   $('trendWrap').hidden = !spark && o.id !== 'kpi' && o.id !== 'core'; $('periodsWrap').hidden = !spark; $('scoreWrap').hidden = o.id !== 'rtable'; $('htmlSizeWrap').hidden = o.id !== 'html'; renderHtmlFit(o.id === 'html' ? kpis[0] : null);
   const ref = usesRef(o.id, kpis, state.cfg); $('refPosWrap').hidden = !ref; $('refBelow').checked = !kvRight(state.cfg); $('refRight').checked = kvRight(state.cfg);
+  const win = o.id === 'cardwin';
+  $('winCompareWrap').hidden = !win; $('winTableWrap').hidden = !win;
+  if (win) {
+    $('trendWrap').hidden = false; $('refPosWrap').hidden = true;
+    document.querySelectorAll('#buildCfg .fnd').forEach(el => { el.hidden = false; });
+    const ok = kpis[0] ? kvWinCompares(kpis[0]) : KV_WIN_COMPARES.slice(0, 1), cur = kpis[0] ? kvWinCompare(kpis[0], state.cfg) : 'prior';
+    $('winCompare').innerHTML = ok.map(x => '<option value="' + x.id + '"' + (x.id === cur ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('');
+  }
   if (!plan.length && (o.id === 'kpi' || o.id === 'core' || ref)) $('buildCfg').hidden = false;
   if (!plan.length) ['homeTable', 'folder'].forEach(id => { $(id).closest('.field').hidden = true; }); else ['homeTable', 'folder'].forEach(id => { $(id).closest('.field').hidden = false; });
   syncInputs();
@@ -536,7 +570,7 @@ function renderFnBox(kpis){
 }
 function syncInputs(){
   const c = state.cfg;
-  [['homeTable', 'table'], ['folder', 'folder'], ['trendCol', 'trendCol'], ['periods', 'periods'], ['scoreTable', 'scoreTable'], ['htmlW', 'htmlW'], ['htmlH', 'htmlH'], ['fnDate', 'fnDate'], ['fnAsOf', 'fnAsOf'], ['fnDays', 'fnDays'], ['fnW', 'fnW'], ['fnH', 'fnH']].forEach(([id, key]) => { if (document.activeElement !== $(id)) $(id).value = c[key]; });
+  [['homeTable', 'table'], ['folder', 'folder'], ['trendCol', 'trendCol'], ['periods', 'periods'], ['scoreTable', 'scoreTable'], ['htmlW', 'htmlW'], ['htmlH', 'htmlH'], ['fnDate', 'fnDate'], ['fnAsOf', 'fnAsOf'], ['fnDays', 'fnDays'], ['fnW', 'fnW'], ['fnH', 'fnH'], ['winTable', 'winTable']].forEach(([id, key]) => { if (document.activeElement !== $(id)) $(id).value = c[key] == null ? '' : c[key]; });
   $('fnStyle').value = kvfStyle(c).id; $('fnOut').value = kvfOut(c);
 }
 function renderLive(){ renderOptions(); renderBuild(); }
@@ -654,6 +688,8 @@ function init(){
   });
   [['homeTable', 'table'], ['folder', 'folder'], ['trendCol', 'trendCol'], ['scoreTable', 'scoreTable'], ['fnDate', 'fnDate'], ['fnAsOf', 'fnAsOf']].forEach(([id, key]) => $(id).addEventListener('input', () => { state.cfg[key] = $(id).value; renderBuild(); persist(); }));
   [['fnStyle', 'fnStyle'], ['fnOut', 'fnOut'], ['fnCompare', 'fnCompare']].forEach(([id, key]) => $(id).addEventListener('change', () => { state.cfg[key] = $(id).value; renderBuild(); persist(); }));
+  $('winCompare').addEventListener('change', () => { state.cfg.winCompare = $('winCompare').value; renderLive(); persist(); });
+  $('winTable').addEventListener('input', () => { state.cfg.winTable = $('winTable').value; renderBuild(); persist(); });
   $('htmlFit').addEventListener('click', e => { const b = e.target.closest('[data-hlay]'); if (!b) return; state.cfg.htmlLayout = b.dataset.hlay; renderBuild(); persist(); });
   ['htmlW', 'htmlH'].forEach(id => $(id).addEventListener('input', () => { const v = parseInt($(id).value, 10); state.cfg[id] = isFinite(v) ? Math.max(40, Math.min(2000, v)) : (id === 'htmlW' ? KV_HTML_W : KV_HTML_H); renderBuild(); persist(); }));
   [['fnW', 'fnW'], ['fnH', 'fnH']].forEach(([id, key]) => $(id).addEventListener('input', () => { state.cfg[key] = $(id).value; renderBuild(); persist(); }));

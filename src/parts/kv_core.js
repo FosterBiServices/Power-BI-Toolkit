@@ -376,6 +376,11 @@ const KV_OPTIONS = [
     fits: 'Almost every headline KPI. The reader gets the number and whether it’s good in one glance.',
     avoid: 'Very small tiles: the reference label needs room under or beside the value.',
     score: h => h.base ? 92 : -1 },
+  { id: 'cardwin', for: ['change', 'goal', 'trend'], name: 'Card with highlighted months', kind: 'native', need: '',
+    nmc: ['The total for the months picked in a date slicer', 'The latest month against the month before, the target or your comparison, in status colors', 'Every month as a column, with the picked months highlighted'],
+    fits: 'A headline KPI where readers pick the months that matter and still see the whole history around them.',
+    avoid: 'KPIs with no date table, or that aren’t added up over time (a rate or an average can’t be totalled across months).',
+    score: h => h.base ? 84 : 82 },
   { id: 'bullet', for: ['goal'], name: 'Bullet chart', kind: 'svg', need: 'target',
     nmc: ['The value (on the card, or a column next to it)', 'The bar’s color, and where it ends against the target mark', 'How far from the target it is'],
     fits: 'A value against a target, in a card or in a table row. Compact, and easy to compare down a column.',
@@ -616,6 +621,7 @@ function kvPreview(id, k, cfg){
     case 'html': return '<div class="kv-html">' + kvHtmlCard(k, Object.assign({}, cfg, { htmlScale: 1 })) + '</div>';
     case 'fnlib': return '<div class="kv-svg kv-design">' + kvfPreview(k, cfg, 'summary') + '</div>';
     case 'core': return kvCardHtml(k, L, '<div class="kv-area">' + kvSvgArea(n, P) + '</div>', { refs: kvLabelHtml(L), right: kvRight(cfg) });
+    case 'cardwin': return kvWinPreview(k, cfg, L);
   }
   return '';
 }
@@ -757,6 +763,7 @@ function kvOptionMeasures(id, k, cfg){
   const h = kvHas(k), out = [];
   if (!(k.measure || '').trim()) return out;
   if (id === 'fnlib') return kvfMeasures(k, cfg);
+  if (id === 'cardwin') return kvWinMeasures(k, cfg);
   const svgId = { rspark: 'spark', rbullet: 'bullet' }[id] || id;
   const needStatus = h.base && !['card', 'kpi', 'slope', 'ctxlabel', 'ctxsub', 'ctxtip'].includes(id);
   if (needStatus) out.push(...kvStatusMeasures(k, cfg).filter(m => !/ Status Fill$/.test(m.name) || id === 'rtable' || id === 'html'));
@@ -786,6 +793,7 @@ function kvMeasureLines(m, T){
   if (m.formatStringDefinition) { L.push(ind + T + 'formatStringDefinition ='); exprLines(m.formatStringDefinition).forEach(l => L.push(l ? T.repeat(5) + l : '')); }
   if (m.formatString) L.push(ind + T + 'formatString: ' + tmdlValue(m.formatString));
   if (m.dataCategory) L.push(ind + T + 'dataCategory: ' + m.dataCategory);
+  if (m.hidden) L.push(ind + T + 'isHidden');
   if (m.folder) L.push(ind + T + 'displayFolder: ' + tmdlValue(m.folder));
   L.push('');
   return L;
@@ -822,6 +830,7 @@ function kvTmdl(kpis, cfg, optionId){
   const L = ['createOrReplace', ''];
   const fc = kvFnCfg(optionId, cfg);
   if (fc && (optionId === 'fnlib' || plan.some(m => m.fn))) L.push(...kvfTmdlBlocks(fc));
+  if (optionId === 'cardwin' && plan.length) L.push(...kvWinTableLines(cfg, T));
   if (plan.length) { L.push(T + 'ref table ' + tmdlName((cfg.table || '').trim()), ''); plan.forEach(m => L.push(...kvMeasureLines(m, T))); }
   if (optionId === 'rtable') {
     const s = kvScorecard(kpis, cfg);
@@ -843,6 +852,7 @@ function kvTestQuery(kpis, cfg, optionId){
   const fc = kvFnCfg(optionId, cfg), fns = fc && (optionId === 'fnlib' || plan.some(m => m.fn));
   const L = ['// Run in DAX query view. It defines the new ' + (fns ? 'functions and ' : '') + 'measures for this query only; nothing in the model changes.', 'DEFINE'];
   if (fns) L.push(...kvfDefine(fc));
+  if (optionId === 'cardwin') L.push(I + 'TABLE ' + qName(kvWinTable(cfg)) + ' = ' + kvWinTableSource(cfg));
   plan.forEach(m => { L.push(I + 'MEASURE ' + tq + bracket(m.name) + ' ='); exprLines(m.expression).forEach(l => L.push(l ? I + I + l.replace(/\t/g, I) : '')); });
   L.push('EVALUATE', 'ROW (');
   const cols = plan.map(m => I + daxString(m.name) + ', ' + bracket(m.name));
@@ -864,6 +874,7 @@ function kvChecks(kpis, cfg, optionId, model){
   const fc = kvFnCfg(optionId, cfg);
   if (fc && (optionId === 'fnlib' || plan.some(m => m.fn))) kvfChecks(kpis, fc, model, add);
   if (plan.length && !(cfg.table || '').trim()) add('err', 'Type the table the new measures go in (Step 5).');
+  if (optionId === 'cardwin') kvWinChecks(kpis, cfg, model, add);
   const names = kpis.map(k => lc(kvName(k))), dup = names.filter((x, i) => names.indexOf(x) !== i);
   if (dup.length) add('err', 'Two KPIs have the same name: ' + [...new Set(dup)].join(', ') + '. Give each its own label; the new measures are named after it.');
   if (model) {
@@ -883,4 +894,110 @@ function kvChecks(kpis, cfg, optionId, model){
   if (plan.some(m => (/Sparkline/.test(m.name) && !m.fn) || m.usesTrend) && /\[[^\]]*\]$/.test(cfg.trendCol || '') && !/month|period|week|quarter|year/i.test((cfg.trendCol.match(/\[([^\]]*)\]$/) || [])[1])) add('info', 'Trend by ' + cfg.trendCol.trim() + ' shows the last ' + (cfg.periods || 12) + ' values of that column (days, if it\u2019s a date). For months, use a column with one date per month, like \'Date\'[Month Start].');
   if (plan.some(m => (/Sparkline/.test(m.name) && !m.fn) || m.usesTrend) && !/\[.+\]$/.test((cfg.trendCol || '').trim())) add('err', 'Type the trend column as \'Table\'[Column], for example \'Date\'[Month Start].');
   return out;
+}
+
+/* ---------- Card with highlighted months (cardwin) ----------
+   A native card: the callout totals every month a date slicer touches, three reference labels compare the latest
+   of those months with the month before (same days), the target or the KPI's own comparison, and the card's trend
+   shows every month as a column with the picked ones in the accent color. The slicer reads a disconnected copy of
+   the date column, so it highlights months without filtering the trend. */
+const KV_WIN_COMPARES = [
+  { id: 'prior', name: 'The month before (same days)' },
+  { id: 'target', name: 'The target' },
+  { id: 'compare', name: 'Your comparison' }
+];
+const kvWinTable = cfg => (cfg.winTable || '').trim() || 'Date Slicer';
+const kvWinDate = cfg => kvColName((cfg.fnDate || '').trim()) || { table: 'Date', column: 'Date' };
+const kvWinDateRef = cfg => { const d = kvWinDate(cfg); return qName(d.table) + bracket(d.column); };
+const kvWinSlicerRef = cfg => qName(kvWinTable(cfg)) + '[Date]';
+const kvWinTableSource = cfg => 'SELECTCOLUMNS ( VALUES ( ' + kvWinDateRef(cfg) + ' ), "Date", ' + kvWinDateRef(cfg) + ' )';
+function kvWinTableLines(cfg, T){
+  const n = tmdlName(kvWinTable(cfg));
+  return [T + 'table ' + n, '',
+    T + T + '/// The dates the KPI card slicer picks from. Keep it without relationships, so the slicer highlights months on the card without filtering its trend.',
+    T + T + 'column Date', T + T + T + 'dataType: dateTime', T + T + T + 'formatString: Short Date', T + T + T + 'summarizeBy: none', T + T + T + 'sourceColumn: [Date]', '',
+    T + T + 'partition ' + n + ' = calculated', T + T + T + 'mode: import', T + T + T + 'source = ' + kvWinTableSource(cfg), ''];
+}
+// What the latest month can be compared with: always the month before; the target or comparison when the KPI has one
+function kvWinCompares(k){ const h = kvHas(k); return KV_WIN_COMPARES.filter(x => x.id === 'prior' || (x.id === 'target' && h.target) || (x.id === 'compare' && h.compare)); }
+function kvWinCompare(k, cfg){ const ok = kvWinCompares(k).map(x => x.id); return ok.includes(cfg.winCompare) ? cfg.winCompare : 'prior'; }
+const kvWinCmpName = k => ((k.compareLabel || '').trim() || 'Last period').replace(/^./, c => c.toUpperCase());
+function kvWinMeasures(k, cfg){
+  const N = s => kvMName(k, s), R = s => bracket(N(s)), v = kvRef(k.measure), P = kvInk(cfg), C = cfg.colors;
+  const dc = kvWinDateRef(cfg), dt = qName(kvWinDate(cfg).table), sl = kvWinSlicerRef(cfg), tc = (cfg.trendCol || '').trim() || "'Date'[Month Start]";
+  const asOf = (cfg.fnAsOf || '').trim() ? kvRef(cfg.fnAsOf) : 'CALCULATE ( LASTNONBLANK ( ' + dc + ', ' + v + ' ), REMOVEFILTERS ( ' + dt + ' ) )';
+  const mode = kvWinCompare(k, cfg), fmt = k.format || '', band = ((+cfg.band || 0) / 100).toString();
+  const latestDates = 'DATESBETWEEN ( ' + dc + ', EOMONTH ( _AsOf, -1 ) + 1, _AsOf )';
+  let cmp, cmpLabel, varLabel, cmpWhat;
+  if (mode === 'prior') {
+    cmp = ['VAR _AsOf = ' + R('As Of'), '// The month before, to the same day (all of it when the latest month is complete)', 'VAR _End = IF ( _AsOf = EOMONTH ( _AsOf, 0 ), EOMONTH ( _AsOf, -1 ), EDATE ( _AsOf, -1 ) )', 'RETURN',
+      '    IF ( NOT ISBLANK ( _AsOf ), CALCULATE ( ' + v + ', REMOVEFILTERS ( ' + dt + ' ), DATESBETWEEN ( ' + dc + ', EOMONTH ( _AsOf, -2 ) + 1, _End ) ) )'];
+    cmpLabel = 'FORMAT ( EOMONTH ( ' + R('As Of') + ', -1 ), "mmm-yyyy" )'; varLabel = '"vs " & ' + R('Comparison Label'); cmpWhat = 'the month before, to the same day';
+  } else {
+    const ref = mode === 'target' ? k.target : k.compare, num = kvIsNumText(ref);
+    cmp = ['VAR _AsOf = ' + R('As Of'), 'RETURN', num ? '    IF ( NOT ISBLANK ( _AsOf ), ' + kvRef(ref) + ' )' : '    IF ( NOT ISBLANK ( _AsOf ), CALCULATE ( ' + kvRef(ref) + ', REMOVEFILTERS ( ' + dt + ' ), ' + latestDates + ' ) )'];
+    cmpLabel = daxString(mode === 'target' ? 'Target' : kvWinCmpName(k)); varLabel = daxString(mode === 'target' ? 'vs target' : 'vs ' + kvWinCmpName(k).toLowerCase());
+    cmpWhat = mode === 'target' ? 'its target for the same dates' : kvWinCmpName(k).toLowerCase() + ' for the same dates';
+  }
+  return [
+    { name: N('As Of'), hidden: true, formatString: 'Short Date', description: 'The last date the card counts: the end of the last month picked in ' + kvWinTable(cfg) + ', or the last date with ' + kvName(k) + ' when that comes first.',
+      expression: ['VAR _LastData = ' + asOf, 'VAR _Picked = MAX ( ' + sl + ' )', 'RETURN', '    IF ( NOT ISBLANK ( _LastData ), MIN ( EOMONTH ( COALESCE ( _Picked, _LastData ), 0 ), _LastData ) )'].join('\n') },
+    { name: N('Window Start'), hidden: true, formatString: 'Short Date', description: 'The first day of the first month picked in ' + kvWinTable(cfg) + '. Any month the slicer touches counts in full.',
+      expression: ['VAR _First = MIN ( ' + sl + ' )', 'RETURN', '    IF ( NOT ISBLANK ( _First ), DATE ( YEAR ( _First ), MONTH ( _First ), 1 ) )'].join('\n') },
+    { name: N('Selected Months'), formatString: fmt, description: 'Card callout: ' + kvName(k) + ' for every month picked in the slicer. On a month of the card’s trend it returns that month, so every month shows as a column.',
+      expression: ['VAR _Start = ' + R('Window Start'), 'VAR _AsOf = ' + R('As Of'), 'RETURN', '    IF (', '        ISINSCOPE ( ' + tc + ' ),', '        ' + v + ',', '        IF (', '            NOT ISBLANK ( _AsOf ) && _Start <= _AsOf,', '            CALCULATE ( ' + v + ', REMOVEFILTERS ( ' + dt + ' ), DATESBETWEEN ( ' + dc + ', _Start, _AsOf ) )', '        )', '    )'].join('\n') },
+    { name: N('Window Subtitle'), description: 'Card subtitle: the months the callout covers and how many, with the exact last date when the last month isn’t complete.',
+      expression: ['VAR _Start = ' + R('Window Start'), 'VAR _AsOf = ' + R('As Of'), 'VAR _Months = YEAR ( _AsOf ) * 12 + MONTH ( _AsOf ) - YEAR ( _Start ) * 12 - MONTH ( _Start ) + 1', 'RETURN',
+        '    IF (', '        NOT ISBLANK ( _AsOf ) && _Months >= 1,', '        FORMAT ( _Start, "mmm yyyy" ) & " – "', '            & IF ( _AsOf < EOMONTH ( _AsOf, 0 ), FORMAT ( _AsOf, "mmm d, yyyy" ), FORMAT ( _AsOf, "mmm yyyy" ) )', '            & " · " & _Months & IF ( _Months = 1, " month", " months" )', '    )'].join('\n') },
+    { name: N('Window Bar Color'), description: 'Card trend column color (conditional formatting: Field value): ' + P.accent + ' for the picked months, ' + P.track + ' for the rest.',
+      expression: ['VAR _Start = ' + R('Window Start'), 'VAR _End = EOMONTH ( ' + R('As Of') + ', 0 )', 'VAR _Picked = MAX ( ' + dc + ' ) >= _Start && MIN ( ' + dc + ' ) <= _End', 'RETURN', '    IF ( _Picked, "' + P.accent + '", "' + P.track + '" )'].join('\n') },
+    { name: N('Latest Month'), formatString: fmt, description: kvName(k) + ' for the latest picked month, from its first day to the As Of date.',
+      expression: ['VAR _AsOf = ' + R('As Of'), 'RETURN', '    IF ( NOT ISBLANK ( _AsOf ), CALCULATE ( ' + v + ', REMOVEFILTERS ( ' + dt + ' ), ' + latestDates + ' ) )'].join('\n') },
+    { name: N('Latest Month Label'), description: 'Reference label title for the latest month, like Jul-2026.', expression: 'FORMAT ( ' + R('As Of') + ', "mmm-yyyy" )' },
+    { name: N('Comparison'), formatString: fmt, description: 'What the latest month is compared with: ' + cmpWhat + '.', expression: cmp.join('\n') },
+    { name: N('Comparison Label'), description: 'Reference label title for the comparison.', expression: cmpLabel },
+    { name: N('Window Var %'), formatString: '+0.0%;-0.0%;0.0%', description: 'How far the latest month is from the comparison, as a % of it.',
+      expression: ['VAR _Value = ' + R('Latest Month'), 'VAR _Base = ' + R('Comparison'), 'RETURN', '    IF ( NOT ISBLANK ( _Value ) && NOT ISBLANK ( _Base ) && _Base <> 0, DIVIDE ( _Value - _Base, ABS ( _Base ) ) )'].join('\n') },
+    { name: N('Window Var Label'), description: 'Reference label title for the variance.', expression: varLabel },
+    { name: N('Window Status Color'), description: 'Font color for the variance (conditional formatting: Field value). Within ' + cfg.band + '% counts as neutral; ' + (k.better === 'lower' ? 'lower' : 'higher') + ' is better.',
+      expression: ['VAR _Var = ' + R('Window Var %'), 'VAR _Score = ' + (k.better === 'lower' ? '-_Var' : '_Var'), 'RETURN', '    SWITCH (', '        TRUE (),', '        ISBLANK ( _Var ), BLANK (),', '        _Score >= ' + band + ' && _Score > 0, "' + C.good.text + '",', '        _Score <= -' + band + ' && _Score < 0, "' + C.bad.text + '",', '        "' + C.neutral.text + '"', '    )'].join('\n') }
+  ];
+}
+// Preview: up to 12 months of the KPI's trend, the last 6 picked
+function kvWinMonths(n){ const out = [], d = new Date(); d.setDate(1); for (let i = n; i >= 1; i--) out.push(new Date(d.getFullYear(), d.getMonth() - i, 1)); return out; }
+const KV_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function kvWinPreview(k, cfg, L){
+  const n = L.n, P = L.P, tr = n.trend.slice(-12), N = tr.length, pick = Math.min(6, N), mon = kvWinMonths(N), mode = kvWinCompare(k, cfg);
+  // a % recalculates over the months (shown as their average); an amount adds up
+  const total = tr.slice(N - pick).reduce((a, b) => a + b, 0) / (L.h.pct ? pick : 1), latest = tr[N - 1], ml = x => KV_MON[x.getMonth()] + '-' + x.getFullYear();
+  const cmp = mode === 'prior' ? tr[N - 2] : mode === 'target' ? latest * (n.t / n.v) : latest * (n.c / n.v);
+  const st = kvStatus(latest, cmp, k.better, cfg.band), d = cmp ? (latest - cmp) / Math.abs(cmp) : 0, col = st ? cfg.colors[st].text : P.text;
+  const cmpName = mode === 'prior' ? ml(mon[N - 2]) : mode === 'target' ? 'Target' : kvWinCmpName(k), vs = mode === 'prior' ? 'vs ' + cmpName : mode === 'target' ? 'vs target' : 'vs ' + kvWinCmpName(k).toLowerCase();
+  const lo = Math.min(0, ...tr), hi = Math.max(...tr), span = (hi - lo) || 1, W = 280, H = 56, bw = W / N;
+  const bars = tr.map((x, i) => { const h = Math.max(1, (x - lo) / span * (H - 4)); return "<rect x='" + (i * bw + bw * 0.2).toFixed(1) + "' y='" + (H - h).toFixed(1) + "' width='" + (bw * 0.6).toFixed(1) + "' height='" + h.toFixed(1) + "' fill='" + (i >= N - pick ? P.accent : P.track) + "'/>"; }).join('');
+  const row = (t, val, c) => '<div class="kv-wr"><span>' + esc(t) + '</span><b' + (c ? ' style="color:' + c + '"' : '') + '>' + esc(val) + '</b></div>';
+  const sub = KV_MON[mon[N - pick].getMonth()] + ' ' + mon[N - pick].getFullYear() + ' – ' + KV_MON[mon[N - 1].getMonth()] + ' ' + mon[N - 1].getFullYear() + ' · ' + pick + ' months';
+  return '<div class="kv-card kv-win"><div class="kv-cl">' + esc(kvName(k)) + '</div><div class="kv-wsub">' + esc(sub) + '</div>'
+    + '<div class="kv-rr"><div class="kv-cv">' + esc(kvFmt(total, k.format)) + '</div><div class="kv-refs kv-wrefs">'
+    + row(ml(mon[N - 1]), kvFmt(latest, k.format, true)) + row(cmpName, kvFmt(cmp, k.format, true)) + row(vs, kvSigned(d), col) + '</div></div>'
+    + "<div class='kv-svg'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 " + W + ' ' + H + "' width='100%' height='" + H + "' preserveAspectRatio='none' role='img' aria-label='Monthly trend, the last " + pick + " months highlighted'>" + bars + '</svg></div></div>';
+}
+function kvWinChecks(kpis, cfg, model, add){
+  const d = kvColName((cfg.fnDate || '').trim()), tc = (cfg.trendCol || '').trim(), t = kvColName(tc);
+  if (!d) add('err', 'Type the date column as \'Table\'[Column], for example \'Date\'[Date]. It needs one row per day.');
+  if (!t) add('err', 'Type the trend column as \'Table\'[Column]: a month column from the same date table, for example \'Date\'[Month Start].');
+  else if (d && lc(t.table) !== lc(d.table)) add('err', 'The trend column (' + tc + ') should come from the same table as the date column (' + qName(d.table) + '), so the card can tell which month each column is.');
+  else if (!/month|period/i.test(t.column)) add('info', 'The card’s trend shows one column per value of ' + tc + '. For one column per month, use a month column like \'Date\'[Month Start] or \'Date\'[Year Month].');
+  kpis.forEach(k => {
+    const want = cfg.winCompare, got = kvWinCompare(k, cfg);
+    if (want && want !== got) add('warn', kvName(k) + ' has no ' + (want === 'target' ? 'target' : 'comparison') + ' in Step 2, so its card compares with the month before.');
+    if (got === 'target' && !kvIsNumText(k.target)) add('info', 'The target is taken for the same dates as the latest month. If it’s a monthly figure that doesn’t split by day, a month that isn’t complete looks behind.');
+    if (kvIsPct(k.format)) add('warn', kvName(k) + ' is a %: the callout is the measure across all the picked months together, so check it gives the right % for a span of months.');
+  });
+  if (model) {
+    const tables = new Set(model.tables.map(x => lc(x.name)));
+    if (d && !model.columns.some(c => lc(c.table) === lc(d.table) && lc(c.name) === lc(d.column))) add('err', 'The date column ' + cfg.fnDate.trim() + ' isn’t in the model export.');
+    if (t && !model.columns.some(c => lc(c.table) === lc(t.table) && lc(c.name) === lc(t.column))) add('err', 'The trend column ' + tc + ' isn’t in the model export.');
+    if (tables.has(lc(kvWinTable(cfg)))) add('warn', 'A table called ' + kvWinTable(cfg) + ' is already in the model. The script replaces it with a list of dates; type another name under Slicer table to keep it.');
+  }
 }
