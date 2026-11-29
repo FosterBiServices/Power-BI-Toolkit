@@ -296,6 +296,11 @@ through both.
   and the HTML fits its visual with no scroll bar (`max-height:96vh`; custom visuals run in their own frame). That rewrite, the expression three tabs in, and the new bullet, progress,
   sparkline, variance bar and rolling tile functions haven't been run in Desktop yet. Names can't use `KPI` or `Text`
   as a segment (reserved in DAX queries), hence `FosterBIServices.KPICards.*`.
+- KPI Visualizer's **Card with highlighted months** (`cardwin`, Nov 2026): the TMDL script (a disconnected date table
+  plus 12 measures) and the test query's `DEFINE TABLE`, applied in Desktop. The pattern it comes from was built and
+  checked by hand on a PBIP in Desktop 2.160 (callout over the months a date slicer touches, labels titled with
+  month names, the trend's columns colored by a measure), but the page's own generated DAX, with `LASTNONBLANK` for
+  the last date and `EDATE` for the month before, hasn't been run on a real model. Check: `kvwintest.js`.
 - Theme Builder's visual settings (Step 3): importing a theme with them in Desktop. They're written from the theme
   JSON schema's property names (`title`, `border`, `dropShadow`, `padding`, `legend`, `labels`, `valueAxis`, `lineStyles`,
   `columnHeaders`, `values`, `grid`, slicer `data.mode`...). "All visuals" goes to `"*"` and also overwrites the same

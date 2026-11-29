@@ -71,6 +71,12 @@ css=L(7,217)+'\n'+L(281,289)+'\n'+L(303,312)+'''
 .kv-rr{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .kv-refs{display:flex;flex-direction:column;gap:3px;border-left:1px solid var(--kv-track,#E6E6E6);padding-left:12px}
 .kv-refs .kv-lab{align-self:flex-start}
+.kv-wsub{font-size:12px;color:var(--kv-muted,#605E5C);margin:-2px 0 6px}
+.kv-win .kv-rr{flex-wrap:nowrap}
+.kv-wrefs{min-width:0;gap:4px}
+.kv-wr{display:flex;justify-content:space-between;gap:14px;font-size:12px;color:var(--kv-muted,#605E5C);white-space:nowrap}
+.kv-wr b{color:var(--kv-text,#252423);font-weight:600}
+.kv-win .kv-svg{margin-top:10px;border-top:1px solid var(--kv-track,#E6E6E6);padding-top:8px}
 .kv-inkrow{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:8px 12px}
 .kv-refpos{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .kv-refpos [aria-pressed=true]{outline:2px solid var(--accent,#2B579A)}
