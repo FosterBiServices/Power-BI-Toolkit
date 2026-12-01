@@ -31,6 +31,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
   console.log('step counts:', (await p.locator('#mBody td.num').allInnerTexts()).join(','), '| title', await p.inputValue('#bTitle'));
   console.log('model findings:', (await p.locator('#mFindings').innerText()).replace(/\n+/g, ' | ').slice(0, 300));
   console.log('biz progress:', (await p.locator('#bProgress').innerText()).replace(/\s+/g, ' '), '(expect 0 of 3)');
+  await p.uncheck('#mBoth'); // Step 5's own prompt (on, Step 3's prompts ask for it: pqticktest)
   const bp = await p.locator('#bPromptView').innerText();
   console.log('biz prompt sections:', ['## TASK', '## CONTEXT', '## RULES', '## REPLY FORMAT', '## STARTING POINT: table 1: Customer List'].map(s => bp.includes(s)).join(','), '| sources line:', (bp.match(/Data read from: .*/g) || []).join(' || '));
   console.log('uses line:', (bp.match(/Uses: .*/g) || []).join(' || '));

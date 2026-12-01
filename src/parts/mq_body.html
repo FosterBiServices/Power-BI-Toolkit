@@ -272,15 +272,18 @@
       <div class="step-body">
         <div class="step-head">
           <h2 id="m3">Explain them in batches</h2>
-          <p>Each prompt covers the next few ticked queries that still need comments. Copy it, send it in Copilot, then paste the reply in Step 4. Repeat until the bar is full.</p>
+          <p>Each prompt covers the next few ticked queries that still need comments. Copy it, send it in Copilot, then paste the reply in Step 4. Repeat until the bar is full. A larger prompt size means fewer rounds; Copilot may stop partway through a long reply, and what it leaves out comes back in the next prompt.</p>
         </div>
         <div class="filters">
           <span class="seg" role="radiogroup" aria-label="Audience">
             <label><input type="radio" name="maud" value="business"><span>Report authors</span></label>
             <label><input type="radio" name="maud" value="mixed" checked><span>People who maintain it</span></label>
           </span>
-          <div class="field"><label for="mBatch">Queries per prompt</label><select id="mBatch"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option></select></div>
+          <div class="field"><label for="mBatch">Queries per prompt</label><select id="mBatch"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option><option>All</option></select></div>
+          <div class="field"><label for="mSize">Prompt size</label><select id="mSize"><option value="std" selected>Standard (pastes in the chat)</option><option value="large">Large (send it as a file)</option><option value="all">One prompt for everything</option></select></div>
         </div>
+        <div class="opts"><label><input type="checkbox" id="mBoth" checked> Also write the business explanation (Step 5) in the same prompt, so one reply fills both steps</label></div>
+        <div id="mSizeMsg"></div>
         <div class="progress" id="mProgress"></div>
         <div id="mQueueMsg"></div>
         <div class="codebox" id="mPromptBox">
@@ -341,11 +344,12 @@
       <div class="step-body">
         <div class="step-head">
           <h2 id="m5">Explain it to the business</h2>
-          <p>A document for people who use the reports but don&rsquo;t work in Power BI: where each table&rsquo;s data comes from, what is kept, left out or worked out, and what one row means. Copilot writes the plain-language part; the sources, settings and links between tables are read from the code.</p>
+          <p>A document for people who use the reports but don&rsquo;t work in Power BI: where each table&rsquo;s data comes from, what is kept, left out or worked out, and what one row means. It covers the tables ticked in Step 2. Copilot writes the plain-language part; the sources, settings and links between tables are read from the code.</p>
         </div>
         <div class="field"><label for="bTitle">Report or model name <span class="muted">(for the title)</span></label><input type="text" id="bTitle" placeholder="Sales Overview" autocomplete="off"></div>
         <div class="filters">
-          <div class="field"><label for="bBatch">Tables per prompt</label><select id="bBatch"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option></select></div>
+          <div class="field"><label for="bBatch">Tables per prompt</label><select id="bBatch"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option><option>All</option></select></div>
+          <div class="field"><label for="bSize">Prompt size</label><select id="bSize"><option value="std" selected>Standard (pastes in the chat)</option><option value="large">Large (send it as a file)</option><option value="all">One prompt for everything</option></select></div>
         </div>
         <div class="progress" id="bProgress"></div>
         <div id="bQueueMsg"></div>

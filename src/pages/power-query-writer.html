@@ -1155,41 +1155,71 @@ function analyzeModel(list){
 
 /* ---------- whole model: batched explain prompt ---------- */
 // batch: [{ name, type, code, q, steps: [names to comment], summary: bool }]
+// batch items: { name, type, code, q, steps, summary, biz } where biz ({ sources, uses }) also asks for the business explanation
+// (a TABLE block, as in Step 5), so one reply fills Step 4 and Step 5
 function modelExplainPrompt(batch, o){
-  const opts = Object.assign({ audience: 'mixed' }, o || {});
-  const L = [];
-  L.push('You are explaining Power Query (M) queries from one Power BI model. For each query below, write a short comment for each listed step' + (batch.some(b => b.summary) ? ', and a summary where asked' : '') + '.');
+  const opts = Object.assign({ audience: 'mixed', title: '' }, o || {});
+  const L = [], anySum = batch.some(b => b.summary), anyBiz = batch.some(b => b.biz), anySteps = batch.some(b => b.steps.length || b.summary);
+  L.push('You are explaining Power Query (M) queries from one Power BI model. For each query below, write a short comment for each listed step' + (anySum ? ', and a summary where asked' : '') + (anyBiz ? ', and for each table marked for business readers, a plain-language explanation of it' : '') + '.');
   L.push('');
   L.push('## TASK');
-  L.push('Comment the listed steps of each query under STARTING POINT' + (batch.some(b => b.summary) ? ', and write a summary where asked' : '') + '.');
-  L.push('');
-  L.push('## RULES: how to write the comments');
-  if (opts.audience === 'business') L.push('- Audience: report authors who don’t read M. Say what the step does to the data in plain words, not how the function works.');
-  else L.push('- Audience: people who maintain the queries. Say what the step does and, where it isn’t obvious, why it matters.');
-  L.push('- One sentence per step, at most 120 characters. Start with a verb: "Keeps rows where...", "Renames...".');
-  L.push('- Be specific: name the columns, values and conditions from the code. When a step uses another query, name it.');
-  L.push('- If a step looks wrong, unnecessary or risky, add a NOTE line saying why, briefly. Otherwise leave NOTE out.');
-  L.push('- SUMMARY: 2 to 4 sentences: where the data comes from, the main changes, and what one row of the result is.');
+  if (anyBiz) {
+    L.push('For the queries under STARTING POINT:');
+    if (anySteps) L.push('1. Comment the listed steps of each query' + (anySum ? ', and write a summary where asked' : '') + ' (STEP and SUMMARY blocks).');
+    L.push((anySteps ? '2. ' : '1. ') + 'For each table marked “Explain it for business readers”, explain in plain words what data it holds, where it comes from, and what is done to it before it reaches the reports (one TABLE block).');
+  } else L.push('Comment the listed steps of each query under STARTING POINT' + (anySum ? ', and write a summary where asked' : '') + '.');
+  if (anyBiz) {
+    L.push('');
+    L.push('## CONTEXT');
+    if (opts.title) L.push('- Model or report: ' + opts.title);
+    L.push('- The TABLE blocks are for business readers who use the reports but don’t work in Power BI. They know the business, not the tools.');
+  }
+  if (anySteps) {
+    L.push('');
+    L.push('## RULES: how to write the comments');
+    if (opts.audience === 'business') L.push('- Audience: report authors who don’t read M. Say what the step does to the data in plain words, not how the function works.');
+    else L.push('- Audience: people who maintain the queries. Say what the step does and, where it isn’t obvious, why it matters.');
+    L.push('- One sentence per step, at most 120 characters. Start with a verb: "Keeps rows where...", "Renames...".');
+    L.push('- Be specific: name the columns, values and conditions from the code. When a step uses another query, name it.');
+    L.push('- If a step looks wrong, unnecessary or risky, add a NOTE line saying why, briefly. Otherwise leave NOTE out.');
+    L.push('- SUMMARY: 2 to 4 sentences: where the data comes from, the main changes, and what one row of the result is.');
+  }
+  if (anyBiz) {
+    L.push('');
+    L.push('## RULES: the business explanation (TABLE blocks)');
+    BIZ_RULES.forEach(r => L.push(r));
+  }
   L.push('');
   L.push('## REPLY FORMAT (a template: replace the placeholder text with your answer)');
-  L.push('Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block. Every block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed:');
+  if (!anyBiz) L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' Every block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed:');
+  else L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' ' + (anySteps ? 'Every SUMMARY and STEP block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed' : '') + (anyBiz ? (anySteps ? '. ' : '') + 'One TABLE block per table marked for business readers, using the table name exactly as given' : '') + ':');
   L.push('');
-  L.push('@@@ SUMMARY @@@');
-  L.push('QUERY: Query name');
-  L.push('TEXT: Two to four sentences.');
-  L.push('@@@ END @@@');
-  L.push('@@@ STEP @@@');
-  L.push('QUERY: Query name');
-  L.push('NAME: Step name');
-  L.push('COMMENT: One sentence.');
-  L.push('NOTE: Only if the step looks wrong or risky.');
-  L.push('@@@ END @@@');
+  if (anySteps) {
+    L.push('@@@ SUMMARY @@@');
+    L.push('QUERY: Query name');
+    L.push('TEXT: Two to four sentences.');
+    L.push('@@@ END @@@');
+    L.push('@@@ STEP @@@');
+    L.push('QUERY: Query name');
+    L.push('NAME: Step name');
+    L.push('COMMENT: One sentence.');
+    L.push('NOTE: Only if the step looks wrong or risky.');
+    L.push('@@@ END @@@');
+  }
+  if (anyBiz) BIZ_TEMPLATE.forEach(r => L.push(r));
   batch.forEach((b, i) => {
     L.push('');
     L.push('## STARTING POINT: query ' + (i + 1) + ': ' + b.name + ' (' + (TYPE_LABEL[b.type] || 'query').toLowerCase() + ')');
-    L.push(b.summary ? 'Write a SUMMARY for this query.' : 'No summary needed.');
-    L.push('Steps to comment:');
-    b.steps.forEach((n, k) => { const s = b.q.steps.find(x => x.name === n); L.push((k + 1) + '. ' + n + (s && s.fn ? ' (' + s.fn + ')' : '')); });
+    if (b.steps.length || b.summary) {
+      L.push(b.summary ? 'Write a SUMMARY for this query.' : 'No summary needed.');
+      L.push('Steps to comment:');
+      b.steps.forEach((n, k) => { const s = b.q.steps.find(x => x.name === n); L.push((k + 1) + '. ' + n + (s && s.fn ? ' (' + s.fn + ')' : '')); });
+    } else if (anySteps) L.push('No step comments or summary needed.');
+    if (b.biz) {
+      L.push('Explain it for business readers: write a TABLE block for “' + b.name + '”.');
+      if (b.biz.sources.length) L.push('Data read from: ' + b.biz.sources.join('; '));
+      if (b.biz.uses.length) L.push('Uses: ' + b.biz.uses.join('; '));
+    }
     L.push('Code:');
     L.push(b.code.trim());
   });
@@ -1529,6 +1559,19 @@ function plainStep(s, deps){
   }
 }
 
+// the business explanation's rules and reply template, shared with the combined prompt (modelExplainPrompt with business tables)
+const BIZ_RULES = [
+  '- Write for someone who has never opened Power BI Desktop. No code, function names or step names, and no terms like query, M, merge, join, data type, null or schema. Say “blank” for null, and “looked up from” or “combined with” for merges.',
+  '- Name the real columns, values and conditions from the code where they change what the numbers include: which rows are left out, how a value is worked out, what is combined.',
+  '- Leave out purely technical steps: setting types, using the first row as headers, reordering and sorting. Mention a rename only if readers would look for the old name.',
+  '- Don’t invent business reasons the code doesn’t show. If the reason for a rule isn’t clear, say what it does and add a CHECK line asking the data owner to confirm it.',
+  '- For files, give the file name and the kind of place (a personal folder, a shared folder, SharePoint), not the full path.',
+  '- Short sentences. PURPOSE: one or two sentences. ROW: one sentence. STEPS: two to six lines, one change each.'];
+// where the reply goes: one code block in the chat, or (one prompt for everything) one downloadable file
+const CODE_REPLY = 'Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block.';
+const FILE_REPLY = 'This prompt covers a lot, so the answer is long: give your ENTIRE answer as ONE downloadable .txt file, not in the chat. Put only the blocks in the file, nothing before or after them.';
+const BIZ_TEMPLATE = ['@@@ TABLE @@@', 'TABLE: Table name', 'PURPOSE: What this table is for in the reports.', 'SOURCE: Where the data comes from, in plain words.',
+  'ROW: What one row stands for.', 'STEPS:', '- One line for each change that matters to the numbers.', 'CHECK: Only if readers or the data owner should know or confirm something.', '@@@ END @@@'];
 function businessPrompt(batch, o){
   const opts = Object.assign({ title: '' }, o || {});
   const L = [];
@@ -1543,25 +1586,12 @@ function businessPrompt(batch, o){
   L.push('- Each table’s Power Query code is under STARTING POINT, with the sources read from the code and the other queries and settings it uses.');
   L.push('');
   L.push('## RULES');
-  L.push('- Write for someone who has never opened Power BI Desktop. No code, function names or step names, and no terms like query, M, merge, join, data type, null or schema. Say “blank” for null, and “looked up from” or “combined with” for merges.');
-  L.push('- Name the real columns, values and conditions from the code where they change what the numbers include: which rows are left out, how a value is worked out, what is combined.');
-  L.push('- Leave out purely technical steps: setting types, using the first row as headers, reordering and sorting. Mention a rename only if readers would look for the old name.');
-  L.push('- Don’t invent business reasons the code doesn’t show. If the reason for a rule isn’t clear, say what it does and add a CHECK line asking the data owner to confirm it.');
-  L.push('- For files, give the file name and the kind of place (a personal folder, a shared folder, SharePoint), not the full path.');
-  L.push('- Short sentences. PURPOSE: one or two sentences. ROW: one sentence. STEPS: two to six lines, one change each.');
+  BIZ_RULES.forEach(r => L.push(r));
   L.push('');
   L.push('## REPLY FORMAT (a template: replace the placeholder text with your answer)');
-  L.push('Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block. One TABLE block per table, using each table name exactly as given:');
+  L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' One TABLE block per table, using each table name exactly as given:');
   L.push('');
-  L.push('@@@ TABLE @@@');
-  L.push('TABLE: Table name');
-  L.push('PURPOSE: What this table is for in the reports.');
-  L.push('SOURCE: Where the data comes from, in plain words.');
-  L.push('ROW: What one row stands for.');
-  L.push('STEPS:');
-  L.push('- One line for each change that matters to the numbers.');
-  L.push('CHECK: Only if readers or the data owner should know or confirm something.');
-  L.push('@@@ END @@@');
+  BIZ_TEMPLATE.forEach(r => L.push(r));
   batch.forEach((b, i) => {
     L.push('');
     L.push('## STARTING POINT: table ' + (i + 1) + ': ' + b.name);
@@ -1596,9 +1626,15 @@ function parseBusiness(text){
 function businessDoc(m, opts){
   const o = Object.assign({ title: '', date: '', biz: {}, comments: null, behind: true }, opts || {});
   const byName = new Map(m.items.map(i => [i.name, i]));
-  const tables = m.items.filter(i => i.type === 'table');
-  const params = m.items.filter(i => i.type === 'parameter');
-  const helpers = m.items.filter(i => i.type === 'query' || i.type === 'function');
+  // o.only: the table names to cover (the ones ticked in Step 2). Settings and helper queries are then the ones those tables use.
+  const only = Array.isArray(o.only) ? new Set(o.only) : null;
+  const tables = m.items.filter(i => i.type === 'table' && (!only || only.has(i.name)));
+  const reach = new Set(tables.map(t => t.name));
+  if (only) { const walk = i => i.deps.forEach(d => { const y = byName.get(d); if (y && !reach.has(d)) { reach.add(d); walk(y); } }); tables.forEach(walk); }
+  const inDoc = i => !only || reach.has(i.name);
+  const usedBy = i => i.usedBy.filter(n => !only || reach.has(n));
+  const params = m.items.filter(i => i.type === 'parameter' && inDoc(i));
+  const helpers = m.items.filter(i => (i.type === 'query' || i.type === 'function') && inDoc(i));
   const title = o.title.trim() || 'this model';
   const D = [];
   D.push({ t: 'title', text: 'How the data in ' + title + ' is prepared' });
@@ -1638,14 +1674,14 @@ function businessDoc(m, opts){
   if (o.behind && params.length) {
     D.push({ t: 'h1', text: 'Settings' });
     D.push({ t: 'p', text: 'These values are stored once in the model and used by the tables, so they can be changed in one place.' });
-    D.push({ t: 'table', head: ['Setting', 'Current value', 'Used by'], rows: params.map(p => [p.name, paramDisplay(p) || '–', p.usedBy.join(', ') || 'Nothing yet']) });
+    D.push({ t: 'table', head: ['Setting', 'Current value', 'Used by'], rows: params.map(p => [p.name, paramDisplay(p) || '–', usedBy(p).join(', ') || 'Nothing yet']) });
   }
   if (o.behind && helpers.length) {
     D.push({ t: 'h1', text: 'Behind the scenes' });
     D.push({ t: 'p', text: 'These are preparation steps that don’t appear in the reports themselves but feed the tables above.' });
     D.push({ t: 'ul', items: helpers.map(h => {
       const s = querySources(h, byName).map(x => x.label + (x.where ? ' (' + x.where + ')' : '')).join('; ');
-      const used = h.usedBy.length ? 'used by ' + h.usedBy.join(', ') : 'not used by any table';
+      const used = usedBy(h).length ? 'used by ' + usedBy(h).join(', ') : 'not used by any table';
       return h.name + ': ' + (h.type === 'function' ? 'a reusable rule, ' + used + '.' : (s ? 'reads ' + s + ', ' : '') + used + '.');
     }) });
   }
