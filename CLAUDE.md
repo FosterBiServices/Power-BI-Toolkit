@@ -369,6 +369,10 @@ With Query rows in the export (or a PBIP folder), the pick lists every table, hi
 aren't loaded, "(query, not loaded)"; functions and parameters aren't listed but go to the prompt as FUNCTIONS and PARAMETERS
 THAT ALREADY EXIST (after any typed ones). A model arriving on an empty page starts Step 3 on "Build on an existing query".
 "Another query in this file" as a new query's source shows the same list (`#srcQuery`), filling Details and the columns.
+Power Query Explainer's Whole model: Step 5 (the business document, its prompts and progress) covers only the tables ticked in
+Step 2 (`bTables`; settings and helper queries are the ones those tables use, `businessDoc` `only`). Replies go to their own step
+whichever box they're pasted in (`@@@ STEP/SUMMARY` to Step 4, `@@@ TABLE` to Step 5), several at once too. A batch smaller than
+the chosen size because of the 14,000-character limit (`LONG_PROMPT`) says so. Check: `pqticktest.js`.
 Power Query Explainer's Whole model offers **From your saved model** (`sharedQueries`), and a pasted model export with Query rows
 is read as its own list. Check: `pwsharedtest.js`.
 

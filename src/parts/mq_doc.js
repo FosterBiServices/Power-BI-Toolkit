@@ -172,9 +172,15 @@ function parseBusiness(text){
 function businessDoc(m, opts){
   const o = Object.assign({ title: '', date: '', biz: {}, comments: null, behind: true }, opts || {});
   const byName = new Map(m.items.map(i => [i.name, i]));
-  const tables = m.items.filter(i => i.type === 'table');
-  const params = m.items.filter(i => i.type === 'parameter');
-  const helpers = m.items.filter(i => i.type === 'query' || i.type === 'function');
+  // o.only: the table names to cover (the ones ticked in Step 2). Settings and helper queries are then the ones those tables use.
+  const only = Array.isArray(o.only) ? new Set(o.only) : null;
+  const tables = m.items.filter(i => i.type === 'table' && (!only || only.has(i.name)));
+  const reach = new Set(tables.map(t => t.name));
+  if (only) { const walk = i => i.deps.forEach(d => { const y = byName.get(d); if (y && !reach.has(d)) { reach.add(d); walk(y); } }); tables.forEach(walk); }
+  const inDoc = i => !only || reach.has(i.name);
+  const usedBy = i => i.usedBy.filter(n => !only || reach.has(n));
+  const params = m.items.filter(i => i.type === 'parameter' && inDoc(i));
+  const helpers = m.items.filter(i => (i.type === 'query' || i.type === 'function') && inDoc(i));
   const title = o.title.trim() || 'this model';
   const D = [];
   D.push({ t: 'title', text: 'How the data in ' + title + ' is prepared' });
@@ -214,14 +220,14 @@ function businessDoc(m, opts){
   if (o.behind && params.length) {
     D.push({ t: 'h1', text: 'Settings' });
     D.push({ t: 'p', text: 'These values are stored once in the model and used by the tables, so they can be changed in one place.' });
-    D.push({ t: 'table', head: ['Setting', 'Current value', 'Used by'], rows: params.map(p => [p.name, paramDisplay(p) || '–', p.usedBy.join(', ') || 'Nothing yet']) });
+    D.push({ t: 'table', head: ['Setting', 'Current value', 'Used by'], rows: params.map(p => [p.name, paramDisplay(p) || '–', usedBy(p).join(', ') || 'Nothing yet']) });
   }
   if (o.behind && helpers.length) {
     D.push({ t: 'h1', text: 'Behind the scenes' });
     D.push({ t: 'p', text: 'These are preparation steps that don’t appear in the reports themselves but feed the tables above.' });
     D.push({ t: 'ul', items: helpers.map(h => {
       const s = querySources(h, byName).map(x => x.label + (x.where ? ' (' + x.where + ')' : '')).join('; ');
-      const used = h.usedBy.length ? 'used by ' + h.usedBy.join(', ') : 'not used by any table';
+      const used = usedBy(h).length ? 'used by ' + usedBy(h).join(', ') : 'not used by any table';
       return h.name + ': ' + (h.type === 'function' ? 'a reusable rule, ' + used + '.' : (s ? 'reads ' + s + ', ' : '') + used + '.');
     }) });
   }
