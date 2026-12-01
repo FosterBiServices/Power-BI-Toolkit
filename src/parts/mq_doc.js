@@ -105,6 +105,19 @@ function plainStep(s, deps){
   }
 }
 
+// the business explanation's rules and reply template, shared with the combined prompt (modelExplainPrompt with business tables)
+const BIZ_RULES = [
+  '- Write for someone who has never opened Power BI Desktop. No code, function names or step names, and no terms like query, M, merge, join, data type, null or schema. Say “blank” for null, and “looked up from” or “combined with” for merges.',
+  '- Name the real columns, values and conditions from the code where they change what the numbers include: which rows are left out, how a value is worked out, what is combined.',
+  '- Leave out purely technical steps: setting types, using the first row as headers, reordering and sorting. Mention a rename only if readers would look for the old name.',
+  '- Don’t invent business reasons the code doesn’t show. If the reason for a rule isn’t clear, say what it does and add a CHECK line asking the data owner to confirm it.',
+  '- For files, give the file name and the kind of place (a personal folder, a shared folder, SharePoint), not the full path.',
+  '- Short sentences. PURPOSE: one or two sentences. ROW: one sentence. STEPS: two to six lines, one change each.'];
+// where the reply goes: one code block in the chat, or (one prompt for everything) one downloadable file
+const CODE_REPLY = 'Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block.';
+const FILE_REPLY = 'This prompt covers a lot, so the answer is long: give your ENTIRE answer as ONE downloadable .txt file, not in the chat. Put only the blocks in the file, nothing before or after them.';
+const BIZ_TEMPLATE = ['@@@ TABLE @@@', 'TABLE: Table name', 'PURPOSE: What this table is for in the reports.', 'SOURCE: Where the data comes from, in plain words.',
+  'ROW: What one row stands for.', 'STEPS:', '- One line for each change that matters to the numbers.', 'CHECK: Only if readers or the data owner should know or confirm something.', '@@@ END @@@'];
 function businessPrompt(batch, o){
   const opts = Object.assign({ title: '' }, o || {});
   const L = [];
@@ -119,25 +132,12 @@ function businessPrompt(batch, o){
   L.push('- Each table’s Power Query code is under STARTING POINT, with the sources read from the code and the other queries and settings it uses.');
   L.push('');
   L.push('## RULES');
-  L.push('- Write for someone who has never opened Power BI Desktop. No code, function names or step names, and no terms like query, M, merge, join, data type, null or schema. Say “blank” for null, and “looked up from” or “combined with” for merges.');
-  L.push('- Name the real columns, values and conditions from the code where they change what the numbers include: which rows are left out, how a value is worked out, what is combined.');
-  L.push('- Leave out purely technical steps: setting types, using the first row as headers, reordering and sorting. Mention a rename only if readers would look for the old name.');
-  L.push('- Don’t invent business reasons the code doesn’t show. If the reason for a rule isn’t clear, say what it does and add a CHECK line asking the data owner to confirm it.');
-  L.push('- For files, give the file name and the kind of place (a personal folder, a shared folder, SharePoint), not the full path.');
-  L.push('- Short sentences. PURPOSE: one or two sentences. ROW: one sentence. STEPS: two to six lines, one change each.');
+  BIZ_RULES.forEach(r => L.push(r));
   L.push('');
   L.push('## REPLY FORMAT (a template: replace the placeholder text with your answer)');
-  L.push('Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block. One TABLE block per table, using each table name exactly as given:');
+  L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' One TABLE block per table, using each table name exactly as given:');
   L.push('');
-  L.push('@@@ TABLE @@@');
-  L.push('TABLE: Table name');
-  L.push('PURPOSE: What this table is for in the reports.');
-  L.push('SOURCE: Where the data comes from, in plain words.');
-  L.push('ROW: What one row stands for.');
-  L.push('STEPS:');
-  L.push('- One line for each change that matters to the numbers.');
-  L.push('CHECK: Only if readers or the data owner should know or confirm something.');
-  L.push('@@@ END @@@');
+  BIZ_TEMPLATE.forEach(r => L.push(r));
   batch.forEach((b, i) => {
     L.push('');
     L.push('## STARTING POINT: table ' + (i + 1) + ': ' + b.name);

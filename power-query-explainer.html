@@ -638,15 +638,18 @@ pre.diff{padding:8px 0}
       <div class="step-body">
         <div class="step-head">
           <h2 id="m3">Explain them in batches</h2>
-          <p>Each prompt covers the next few ticked queries that still need comments. Copy it, send it in Copilot, then paste the reply in Step 4. Repeat until the bar is full.</p>
+          <p>Each prompt covers the next few ticked queries that still need comments. Copy it, send it in Copilot, then paste the reply in Step 4. Repeat until the bar is full. A larger prompt size means fewer rounds; Copilot may stop partway through a long reply, and what it leaves out comes back in the next prompt.</p>
         </div>
         <div class="filters">
           <span class="seg" role="radiogroup" aria-label="Audience">
             <label><input type="radio" name="maud" value="business"><span>Report authors</span></label>
             <label><input type="radio" name="maud" value="mixed" checked><span>People who maintain it</span></label>
           </span>
-          <div class="field"><label for="mBatch">Queries per prompt</label><select id="mBatch"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option></select></div>
+          <div class="field"><label for="mBatch">Queries per prompt</label><select id="mBatch"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option><option>All</option></select></div>
+          <div class="field"><label for="mSize">Prompt size</label><select id="mSize"><option value="std" selected>Standard (pastes in the chat)</option><option value="large">Large (send it as a file)</option><option value="all">One prompt for everything</option></select></div>
         </div>
+        <div class="opts"><label><input type="checkbox" id="mBoth" checked> Also write the business explanation (Step 5) in the same prompt, so one reply fills both steps</label></div>
+        <div id="mSizeMsg"></div>
         <div class="progress" id="mProgress"></div>
         <div id="mQueueMsg"></div>
         <div class="codebox" id="mPromptBox">
@@ -711,7 +714,8 @@ pre.diff{padding:8px 0}
         </div>
         <div class="field"><label for="bTitle">Report or model name <span class="muted">(for the title)</span></label><input type="text" id="bTitle" placeholder="Sales Overview" autocomplete="off"></div>
         <div class="filters">
-          <div class="field"><label for="bBatch">Tables per prompt</label><select id="bBatch"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option></select></div>
+          <div class="field"><label for="bBatch">Tables per prompt</label><select id="bBatch"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option><option>All</option></select></div>
+          <div class="field"><label for="bSize">Prompt size</label><select id="bSize"><option value="std" selected>Standard (pastes in the chat)</option><option value="large">Large (send it as a file)</option><option value="all">One prompt for everything</option></select></div>
         </div>
         <div class="progress" id="bProgress"></div>
         <div id="bQueueMsg"></div>
@@ -1371,41 +1375,71 @@ function analyzeModel(list){
 
 /* ---------- whole model: batched explain prompt ---------- */
 // batch: [{ name, type, code, q, steps: [names to comment], summary: bool }]
+// batch items: { name, type, code, q, steps, summary, biz } where biz ({ sources, uses }) also asks for the business explanation
+// (a TABLE block, as in Step 5), so one reply fills Step 4 and Step 5
 function modelExplainPrompt(batch, o){
-  const opts = Object.assign({ audience: 'mixed' }, o || {});
-  const L = [];
-  L.push('You are explaining Power Query (M) queries from one Power BI model. For each query below, write a short comment for each listed step' + (batch.some(b => b.summary) ? ', and a summary where asked' : '') + '.');
+  const opts = Object.assign({ audience: 'mixed', title: '' }, o || {});
+  const L = [], anySum = batch.some(b => b.summary), anyBiz = batch.some(b => b.biz), anySteps = batch.some(b => b.steps.length || b.summary);
+  L.push('You are explaining Power Query (M) queries from one Power BI model. For each query below, write a short comment for each listed step' + (anySum ? ', and a summary where asked' : '') + (anyBiz ? ', and for each table marked for business readers, a plain-language explanation of it' : '') + '.');
   L.push('');
   L.push('## TASK');
-  L.push('Comment the listed steps of each query under STARTING POINT' + (batch.some(b => b.summary) ? ', and write a summary where asked' : '') + '.');
-  L.push('');
-  L.push('## RULES: how to write the comments');
-  if (opts.audience === 'business') L.push('- Audience: report authors who don’t read M. Say what the step does to the data in plain words, not how the function works.');
-  else L.push('- Audience: people who maintain the queries. Say what the step does and, where it isn’t obvious, why it matters.');
-  L.push('- One sentence per step, at most 120 characters. Start with a verb: "Keeps rows where...", "Renames...".');
-  L.push('- Be specific: name the columns, values and conditions from the code. When a step uses another query, name it.');
-  L.push('- If a step looks wrong, unnecessary or risky, add a NOTE line saying why, briefly. Otherwise leave NOTE out.');
-  L.push('- SUMMARY: 2 to 4 sentences: where the data comes from, the main changes, and what one row of the result is.');
+  if (anyBiz) {
+    L.push('For the queries under STARTING POINT:');
+    if (anySteps) L.push('1. Comment the listed steps of each query' + (anySum ? ', and write a summary where asked' : '') + ' (STEP and SUMMARY blocks).');
+    L.push((anySteps ? '2. ' : '1. ') + 'For each table marked “Explain it for business readers”, explain in plain words what data it holds, where it comes from, and what is done to it before it reaches the reports (one TABLE block).');
+  } else L.push('Comment the listed steps of each query under STARTING POINT' + (anySum ? ', and write a summary where asked' : '') + '.');
+  if (anyBiz) {
+    L.push('');
+    L.push('## CONTEXT');
+    if (opts.title) L.push('- Model or report: ' + opts.title);
+    L.push('- The TABLE blocks are for business readers who use the reports but don’t work in Power BI. They know the business, not the tools.');
+  }
+  if (anySteps) {
+    L.push('');
+    L.push('## RULES: how to write the comments');
+    if (opts.audience === 'business') L.push('- Audience: report authors who don’t read M. Say what the step does to the data in plain words, not how the function works.');
+    else L.push('- Audience: people who maintain the queries. Say what the step does and, where it isn’t obvious, why it matters.');
+    L.push('- One sentence per step, at most 120 characters. Start with a verb: "Keeps rows where...", "Renames...".');
+    L.push('- Be specific: name the columns, values and conditions from the code. When a step uses another query, name it.');
+    L.push('- If a step looks wrong, unnecessary or risky, add a NOTE line saying why, briefly. Otherwise leave NOTE out.');
+    L.push('- SUMMARY: 2 to 4 sentences: where the data comes from, the main changes, and what one row of the result is.');
+  }
+  if (anyBiz) {
+    L.push('');
+    L.push('## RULES: the business explanation (TABLE blocks)');
+    BIZ_RULES.forEach(r => L.push(r));
+  }
   L.push('');
   L.push('## REPLY FORMAT (a template: replace the placeholder text with your answer)');
-  L.push('Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block. Every block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed:');
+  if (!anyBiz) L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' Every block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed:');
+  else L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' ' + (anySteps ? 'Every SUMMARY and STEP block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed' : '') + (anyBiz ? (anySteps ? '. ' : '') + 'One TABLE block per table marked for business readers, using the table name exactly as given' : '') + ':');
   L.push('');
-  L.push('@@@ SUMMARY @@@');
-  L.push('QUERY: Query name');
-  L.push('TEXT: Two to four sentences.');
-  L.push('@@@ END @@@');
-  L.push('@@@ STEP @@@');
-  L.push('QUERY: Query name');
-  L.push('NAME: Step name');
-  L.push('COMMENT: One sentence.');
-  L.push('NOTE: Only if the step looks wrong or risky.');
-  L.push('@@@ END @@@');
+  if (anySteps) {
+    L.push('@@@ SUMMARY @@@');
+    L.push('QUERY: Query name');
+    L.push('TEXT: Two to four sentences.');
+    L.push('@@@ END @@@');
+    L.push('@@@ STEP @@@');
+    L.push('QUERY: Query name');
+    L.push('NAME: Step name');
+    L.push('COMMENT: One sentence.');
+    L.push('NOTE: Only if the step looks wrong or risky.');
+    L.push('@@@ END @@@');
+  }
+  if (anyBiz) BIZ_TEMPLATE.forEach(r => L.push(r));
   batch.forEach((b, i) => {
     L.push('');
     L.push('## STARTING POINT: query ' + (i + 1) + ': ' + b.name + ' (' + (TYPE_LABEL[b.type] || 'query').toLowerCase() + ')');
-    L.push(b.summary ? 'Write a SUMMARY for this query.' : 'No summary needed.');
-    L.push('Steps to comment:');
-    b.steps.forEach((n, k) => { const s = b.q.steps.find(x => x.name === n); L.push((k + 1) + '. ' + n + (s && s.fn ? ' (' + s.fn + ')' : '')); });
+    if (b.steps.length || b.summary) {
+      L.push(b.summary ? 'Write a SUMMARY for this query.' : 'No summary needed.');
+      L.push('Steps to comment:');
+      b.steps.forEach((n, k) => { const s = b.q.steps.find(x => x.name === n); L.push((k + 1) + '. ' + n + (s && s.fn ? ' (' + s.fn + ')' : '')); });
+    } else if (anySteps) L.push('No step comments or summary needed.');
+    if (b.biz) {
+      L.push('Explain it for business readers: write a TABLE block for “' + b.name + '”.');
+      if (b.biz.sources.length) L.push('Data read from: ' + b.biz.sources.join('; '));
+      if (b.biz.uses.length) L.push('Uses: ' + b.biz.uses.join('; '));
+    }
     L.push('Code:');
     L.push(b.code.trim());
   });
@@ -1745,6 +1779,19 @@ function plainStep(s, deps){
   }
 }
 
+// the business explanation's rules and reply template, shared with the combined prompt (modelExplainPrompt with business tables)
+const BIZ_RULES = [
+  '- Write for someone who has never opened Power BI Desktop. No code, function names or step names, and no terms like query, M, merge, join, data type, null or schema. Say “blank” for null, and “looked up from” or “combined with” for merges.',
+  '- Name the real columns, values and conditions from the code where they change what the numbers include: which rows are left out, how a value is worked out, what is combined.',
+  '- Leave out purely technical steps: setting types, using the first row as headers, reordering and sorting. Mention a rename only if readers would look for the old name.',
+  '- Don’t invent business reasons the code doesn’t show. If the reason for a rule isn’t clear, say what it does and add a CHECK line asking the data owner to confirm it.',
+  '- For files, give the file name and the kind of place (a personal folder, a shared folder, SharePoint), not the full path.',
+  '- Short sentences. PURPOSE: one or two sentences. ROW: one sentence. STEPS: two to six lines, one change each.'];
+// where the reply goes: one code block in the chat, or (one prompt for everything) one downloadable file
+const CODE_REPLY = 'Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block.';
+const FILE_REPLY = 'This prompt covers a lot, so the answer is long: give your ENTIRE answer as ONE downloadable .txt file, not in the chat. Put only the blocks in the file, nothing before or after them.';
+const BIZ_TEMPLATE = ['@@@ TABLE @@@', 'TABLE: Table name', 'PURPOSE: What this table is for in the reports.', 'SOURCE: Where the data comes from, in plain words.',
+  'ROW: What one row stands for.', 'STEPS:', '- One line for each change that matters to the numbers.', 'CHECK: Only if readers or the data owner should know or confirm something.', '@@@ END @@@'];
 function businessPrompt(batch, o){
   const opts = Object.assign({ title: '' }, o || {});
   const L = [];
@@ -1759,25 +1806,12 @@ function businessPrompt(batch, o){
   L.push('- Each table’s Power Query code is under STARTING POINT, with the sources read from the code and the other queries and settings it uses.');
   L.push('');
   L.push('## RULES');
-  L.push('- Write for someone who has never opened Power BI Desktop. No code, function names or step names, and no terms like query, M, merge, join, data type, null or schema. Say “blank” for null, and “looked up from” or “combined with” for merges.');
-  L.push('- Name the real columns, values and conditions from the code where they change what the numbers include: which rows are left out, how a value is worked out, what is combined.');
-  L.push('- Leave out purely technical steps: setting types, using the first row as headers, reordering and sorting. Mention a rename only if readers would look for the old name.');
-  L.push('- Don’t invent business reasons the code doesn’t show. If the reason for a rule isn’t clear, say what it does and add a CHECK line asking the data owner to confirm it.');
-  L.push('- For files, give the file name and the kind of place (a personal folder, a shared folder, SharePoint), not the full path.');
-  L.push('- Short sentences. PURPOSE: one or two sentences. ROW: one sentence. STEPS: two to six lines, one change each.');
+  BIZ_RULES.forEach(r => L.push(r));
   L.push('');
   L.push('## REPLY FORMAT (a template: replace the placeholder text with your answer)');
-  L.push('Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block. One TABLE block per table, using each table name exactly as given:');
+  L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' One TABLE block per table, using each table name exactly as given:');
   L.push('');
-  L.push('@@@ TABLE @@@');
-  L.push('TABLE: Table name');
-  L.push('PURPOSE: What this table is for in the reports.');
-  L.push('SOURCE: Where the data comes from, in plain words.');
-  L.push('ROW: What one row stands for.');
-  L.push('STEPS:');
-  L.push('- One line for each change that matters to the numbers.');
-  L.push('CHECK: Only if readers or the data owner should know or confirm something.');
-  L.push('@@@ END @@@');
+  BIZ_TEMPLATE.forEach(r => L.push(r));
   batch.forEach((b, i) => {
     L.push('');
     L.push('## STARTING POINT: table ' + (i + 1) + ': ' + b.name);
@@ -2107,11 +2141,15 @@ const DEFAULT_OPTS = () => ({ rename: true, merge: true, unused: true, params: t
 const state = {
   example: false, tab: 'ex', audience: 'mixed', opts: DEFAULT_OPTS(), exNotes: true, exSummary: true,
   exReply: '', clReply: '', q: null, checks: [],
-  mode: 'one', m: null, mDone: {}, mAsked: {}, mPick: {}, mLastBatch: [], mBatch: '3', mNotes: true, mSummary: true,
+  mode: 'one', m: null, mDone: {}, mAsked: {}, mPick: {}, mLastBatch: [], mLastBiz: [], mBatch: '3', mNotes: true, mSummary: true, mBoth: true, size: 'std',
   bDone: {}, bAsked: {}, bLast: [], bBatch: '3', bTitle: '', bBehind: true, bSteps: false, pbip: null, doc: null,
   out: { exPrompt: '', exFollow: '', commented: '', clPrompt: '', clean: '', mExport: '', mPrompt: '', mAll: '', mTmdl: '', bPrompt: '' }
 };
 const LONG_PROMPT = 14000;
+// prompt size: standard (pastes into Copilot's chat), large (send it as a file), or one prompt for everything ticked
+const SIZES = { std: LONG_PROMPT, large: 40000, all: Infinity };
+const promptLimit = () => SIZES[state.size] || LONG_PROMPT;
+const batchMax = v => state.size === 'all' || v === 'All' ? Infinity : (+v || 3);
 
 function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 const M_KW = new Set(['let', 'in', 'each', 'if', 'then', 'else', 'and', 'or', 'not', 'type', 'meta', 'true', 'false', 'null', 'try', 'otherwise', 'as', 'is', 'error', 'section', 'shared']);
@@ -2145,7 +2183,7 @@ function persist(){
   store.set('query', $('qInput').value);
   store.set('model', $('mInput').value);
   store.set('state', JSON.stringify({ name: $('qName').value, tab: state.tab, audience: state.audience, opts: state.opts, exNotes: state.exNotes, exSummary: state.exSummary, exReply: state.exReply, clReply: state.clReply,
-    mode: state.mode, mDone: state.mDone, mAsked: state.mAsked, mPick: state.mPick, mLastBatch: state.mLastBatch, mBatch: state.mBatch, mNotes: state.mNotes, mSummary: state.mSummary,
+    mode: state.mode, mDone: state.mDone, mAsked: state.mAsked, mPick: state.mPick, mLastBatch: state.mLastBatch, mLastBiz: state.mLastBiz, mBatch: state.mBatch, mNotes: state.mNotes, mSummary: state.mSummary, mBoth: state.mBoth, size: state.size,
     bDone: state.bDone, bAsked: state.bAsked, bLast: state.bLast, bBatch: state.bBatch, bTitle: state.bTitle, bBehind: state.bBehind, bSteps: state.bSteps }));
 }
 function src(){ return $('qInput').value; }
@@ -2293,13 +2331,14 @@ function mStatus(i){
 }
 function mBatchList(){
   if (!state.m) return [];
-  const queue = state.m.items.filter(i => mPicked(i)).filter(i => { const s = mStatus(i); return !s.complete && !s.gaveUp; });
-  const max = +state.mBatch || 3, out = [];
+  const byName = new Map(state.m.items.map(i => [i.name, i]));
+  const queue = state.m.items.filter(i => mPicked(i)).filter(i => { const s = mStatus(i); return (!s.complete && !s.gaveUp) || bNeeds(i); });
+  const max = batchMax(state.mBatch), lim = promptLimit(), out = [];
   for (const i of queue) {
-    const s = mStatus(i);
-    const b = { name: i.name, type: i.type, code: i.code, q: i.q, steps: s.missing, summary: s.needSummary };
+    const s = mStatus(i), done = s.complete || s.gaveUp;
+    const b = { name: i.name, type: i.type, code: i.code, q: i.q, steps: done ? [] : s.missing, summary: !done && s.needSummary, biz: bNeeds(i) ? bInfo(i, byName) : null };
     if (out.length && out.length >= max) break;
-    if (out.length && modelExplainPrompt(out.concat(b), { audience: state.audience }).length > LONG_PROMPT) { out.cut = max; break; }
+    if (out.length && modelExplainPrompt(out.concat(b), { audience: state.audience, title: state.bTitle }).length > lim) { out.cut = max; break; }
     out.push(b);
   }
   return out;
@@ -2351,7 +2390,8 @@ function renderMQueue(){
   const pct = picked.length ? Math.round(done / picked.length * 100) : 0;
   $('mProgress').innerHTML = '<div class="cov-head"><span class="cov-num">' + done + ' of ' + picked.length + '</span><span class="cov-label">ticked queries fully commented</span></div><div class="cov-bar"><span style="width:' + pct + '%"></span></div>';
   const batch = mBatchList();
-  state.mLastBatch = batch.map(b => b.name);
+  state.mLastBatch = batch.filter(b => b.steps.length || b.summary).map(b => b.name);
+  state.mLastBiz = batch.filter(b => b.biz).map(b => b.name);
   const gaveUp = picked.filter(i => mStatus(i).gaveUp);
   const notes = [];
   if (gaveUp.length) notes.push(msg('warn', 'Copilot was asked twice and still left steps without a comment in ' + gaveUp.map(i => '<code>' + esc(i.name) + '</code>').join(', ') + '. They&rsquo;re out of the queue; use <b>Ask again</b> in Step 4 to retry.'));
@@ -2360,14 +2400,16 @@ function renderMQueue(){
     $('mPromptBox').hidden = true;
     notes.push(picked.length ? msg('ok', 'Every ticked query has comments. Copy them from Step 4.') : msg('info', 'Tick at least one query in Step 2.'));
   } else {
-    state.out.mPrompt = modelExplainPrompt(batch, { audience: state.audience });
+    state.out.mPrompt = modelExplainPrompt(batch, { audience: state.audience, title: state.bTitle, fileReply: state.size === 'all' });
     $('mPromptBox').hidden = false;
-    $('mPromptTitle').textContent = 'Prompt for ' + batch.map(b => b.name).join(', ');
+    $('mPromptTitle').textContent = 'Prompt for ' + (batch.length > 6 ? batch.length + ' queries' : batch.map(b => b.name).join(', ')) + (state.mLastBiz.length ? ' (with the business explanation)' : '');
     $('mPromptView').textContent = state.out.mPrompt;
     $('mCount').textContent = state.out.mPrompt.length.toLocaleString() + ' characters';
-    if (state.out.mPrompt.length > LONG_PROMPT) notes.push(msg('warn', 'This query alone makes a long prompt. If Copilot stops early, paste what it wrote; the missing steps come back in the next prompt.'));
+    if (state.out.mPrompt.length > LONG_PROMPT) notes.push(msg(batch.length > 1 ? 'info' : 'warn', (batch.length > 1 ? 'This is a long prompt. If it&rsquo;s too long to paste, select <b>Download file</b> and attach it in Copilot.' : 'This query alone makes a long prompt.') + ' If Copilot stops early, paste what it wrote; what&rsquo;s missing comes back in the next prompt.'));
   }
-  if (batch.cut) notes.push(msg('info', 'This prompt has ' + batch.length + ' of the ' + batch.cut + ' queries per prompt you chose. More would make it longer than Copilot handles well (about ' + LONG_PROMPT.toLocaleString() + ' characters), so the rest come in the next prompts.'));
+  if (batch.cut) notes.push(msg('info', 'This prompt has ' + batch.length + ' ' + (batch.cut === Infinity ? 'queries' : 'of the ' + batch.cut + ' queries per prompt you chose') + ', to stay under about ' + promptLimit().toLocaleString() + ' characters. The rest come in the next prompts' + (state.size === 'std' ? ', or choose a larger prompt size' : '') + '.'));
+  $('mSizeMsg').innerHTML = state.size === 'all' ? msg('info', '<b>One prompt for everything:</b> select <b>Download file</b> under the prompt, attach the file in a new Copilot chat, and ask for the reply as a file. Then select <b>Open a reply file</b> in Step 4. Copilot may still stop partway; what it leaves out comes back as a smaller prompt.')
+    : state.size === 'large' ? msg('info', 'Large prompts are usually too long to paste: select <b>Download file</b> under the prompt and attach it in Copilot.') : '';
   $('mQueueMsg').innerHTML = notes.join('');
 }
 function addMReply(text){
@@ -2438,14 +2480,18 @@ function bUses(i, byName){
     return d + ' (not loaded' + (s ? '; reads ' + s : '') + ')';
   });
 }
+// with "the business explanation in the same prompt", Step 3's prompts also ask for it for each ticked table that still needs one
+function bNeeds(i){ return state.mBoth && i.type === 'table' && mPickable(i) && mPicked(i) && !bDoneFor(i) && (state.bAsked[i.name] || 0) < 2; }
+function bInfo(i, byName){ return { sources: tableSources(i, byName).map(s => s.label + (s.where ? ' (' + s.where + ')' : '') + (s.via ? ', through ' + s.via : '')), uses: bUses(i, byName) }; }
 function bBatchList(){
   const byName = new Map(state.m.items.map(i => [i.name, i]));
-  const queue = bTables().filter(i => !bDoneFor(i) && (state.bAsked[i.name] || 0) < 2);
-  const max = +state.bBatch || 3, out = [];
+  // tables Step 3's prompts cover (with the business explanation in the same prompt) aren't asked for here too
+  const queue = bTables().filter(i => !bDoneFor(i) && (state.bAsked[i.name] || 0) < 2 && !(state.mBoth && mPickable(i)));
+  const max = batchMax(state.bBatch), lim = promptLimit(), out = [];
   for (const i of queue) {
-    const b = { name: i.name, code: i.code, sources: tableSources(i, byName).map(s => s.label + (s.where ? ' (' + s.where + ')' : '') + (s.via ? ', through ' + s.via : '')), uses: bUses(i, byName) };
+    const b = Object.assign({ name: i.name, code: i.code }, bInfo(i, byName));
     if (out.length && out.length >= max) break;
-    if (out.length && businessPrompt(out.concat(b), { title: state.bTitle }).length > LONG_PROMPT) { out.cut = max; break; }
+    if (out.length && businessPrompt(out.concat(b), { title: state.bTitle }).length > lim) { out.cut = max; break; }
     out.push(b);
   }
   return out;
@@ -2472,32 +2518,34 @@ function renderBiz(){
   if (!batch.length) {
     state.out.bPrompt = ''; $('bPromptBox').hidden = true;
     const anyTable = state.m.items.some(i => i.type === 'table');
-    notes.push(all.length ? msg('ok', 'Every ticked table has a plain-language explanation. Download the document below.') : anyTable ? msg('info', 'Tick at least one table in Step 2.') : msg('info', 'No loaded tables were found, so there is nothing to explain to report users.'));
+    const viaM = all.filter(i => !bDoneFor(i) && bNeeds(i)).length;
+    notes.push(viaM ? msg('info', 'The prompts in Step 3 ask for the business explanation too (' + viaM + ' table' + (viaM === 1 ? '' : 's') + ' to go). Paste their replies in Step 4 and they fill this step.') : all.length && all.every(bDoneFor) ? msg('ok', 'Every ticked table has a plain-language explanation. Download the document below.') : all.length ? msg('info', 'Nothing left to ask Copilot here.') : anyTable ? msg('info', 'Tick at least one table in Step 2.') : msg('info', 'No loaded tables were found, so there is nothing to explain to report users.'));
   } else {
-    state.out.bPrompt = businessPrompt(batch, { title: state.bTitle });
+    state.out.bPrompt = businessPrompt(batch, { title: state.bTitle, fileReply: state.size === 'all' });
     $('bPromptBox').hidden = false;
-    $('bPromptTitle').textContent = 'Prompt for ' + batch.map(b => b.name).join(', ');
+    $('bPromptTitle').textContent = 'Prompt for ' + (batch.length > 6 ? batch.length + ' tables' : batch.map(b => b.name).join(', '));
     $('bPromptView').textContent = state.out.bPrompt;
     $('bCount').textContent = state.out.bPrompt.length.toLocaleString() + ' characters';
   }
-  if (batch.cut) notes.push(msg('info', 'This prompt has ' + batch.length + ' of the ' + batch.cut + ' tables per prompt you chose. More would make it longer than Copilot handles well (about ' + LONG_PROMPT.toLocaleString() + ' characters), so the rest come in the next prompts.'));
+  if (batch.cut) notes.push(msg('info', 'This prompt has ' + batch.length + ' ' + (batch.cut === Infinity ? 'tables' : 'of the ' + batch.cut + ' tables per prompt you chose') + ', to stay under about ' + promptLimit().toLocaleString() + ' characters. The rest come in the next prompts' + (state.size === 'std' ? ', or choose a larger prompt size' : '') + '.'));
   $('bQueueMsg').innerHTML = notes.join('');
   state.doc = bDocBlocks();
   $('bDocMsg').innerHTML = done.length < all.length ? msg('info', (done.length ? 'Tables without Copilot&rsquo;s explanation yet' : 'Until you add Copilot&rsquo;s replies, the tables') + ' are described from the code only. Add the replies above for a better read.') : '';
   if ($('bPreviewBox').open) $('bPreview').srcdoc = docHtml(state.doc);
 }
-function addBReply(text){
+function addBReply(text, asked){
+  asked = asked || state.bLast;
   const r = parseBusiness(text);
   if (r.error) { $('bReplyMsg').innerHTML = msg('err', esc(r.error)); return false; }
   const byName = new Map(bTables().map(i => [lc(i.name), i]));
-  const lone = state.bLast.length === 1 ? state.bLast[0] : '';
+  const lone = asked.length === 1 ? asked[0] : '';
   const added = [], unknown = [];
   r.tables.forEach(t => {
     const i = byName.get(lc(t.table || lone));
     if (!i) { unknown.push(t.table || '(no table name)'); return; }
     state.bDone[i.name] = Object.assign({ h: codeHash(i.code) }, t); added.push(i.name);
   });
-  state.bLast.forEach(n => { state.bAsked[n] = (state.bAsked[n] || 0) + 1; });
+  asked.forEach(n => { state.bAsked[n] = (state.bAsked[n] || 0) + 1; });
   const m = [];
   m.push(added.length ? msg('ok', 'Added the explanation for ' + added.map(n => '<code>' + esc(n) + '</code>').join(', ') + '.') : msg('warn', 'Nothing in this reply matched the tables in this model.'));
   if (unknown.length) m.push(msg('info', 'Skipped blocks for tables that aren&rsquo;t in this model: ' + unknown.map(n => '<code>' + esc(n) + '</code>').join(', ') + '.'));
@@ -2588,7 +2636,8 @@ function syncControls(){
   document.querySelectorAll('input[name=aud], input[name=maud]').forEach(r => { r.checked = r.value === state.audience; });
   document.querySelectorAll('#clOpts [data-opt]').forEach(c => { c.checked = !!state.opts[c.dataset.opt]; });
   $('exNotes').checked = state.exNotes; $('exSummary').checked = state.exSummary;
-  $('mNotes').checked = state.mNotes; $('mSummary').checked = state.mSummary; $('mBatch').value = state.mBatch;
+  $('mNotes').checked = state.mNotes; $('mSummary').checked = state.mSummary; $('mBatch').value = state.mBatch; $('mBoth').checked = state.mBoth;
+  $('mSize').value = state.size; $('bSize').value = state.size;
   $('exReply').value = state.exReply; $('clReply').value = state.clReply;
   $('bBatch').value = state.bBatch; $('bTitle').value = state.bTitle; $('bBehind').checked = state.bBehind; $('bSteps').checked = state.bSteps;
 }
@@ -2626,14 +2675,14 @@ function dropExample(keep){
   if ($('qName').value === EX_NAME || keep === 'qName') $('qName').value = '';
   if (keep) $(keep).value = v;
   if ($('mInput').value === EX_MODEL_EXPORT) $('mInput').value = '';
-  Object.assign(state, { exReply: '', clReply: '', mDone: {}, mAsked: {}, mPick: {}, mLastBatch: [], bDone: {}, bAsked: {}, bLast: [] });
+  Object.assign(state, { exReply: '', clReply: '', mDone: {}, mAsked: {}, mPick: {}, mLastBatch: [], mLastBiz: [], bDone: {}, bAsked: {}, bLast: [] });
   if (state.bTitle === EX_BIZ_TITLE) state.bTitle = '';
   $('mReplyMsg').innerHTML = ''; $('bReplyMsg').innerHTML = '';
   setExample(false); syncControls();
 }
 function resetAll(){
   Object.assign(state, { tab: 'ex', audience: 'mixed', opts: DEFAULT_OPTS(), exNotes: true, exSummary: true, exReply: '', clReply: '',
-    mDone: {}, mAsked: {}, mPick: {}, mLastBatch: [], mBatch: '3', mNotes: true, mSummary: true,
+    mDone: {}, mAsked: {}, mPick: {}, mLastBatch: [], mLastBiz: [], mBatch: '3', mNotes: true, mSummary: true, mBoth: true, size: 'std',
     bDone: {}, bAsked: {}, bLast: [], bBatch: '3', bTitle: '', bBehind: true, bSteps: false, pbip: null });
   ['qInput', 'qName', 'exAdd', 'mInput', 'mReply', 'bReply'].forEach(id => { $(id).value = ''; });
   $('mReplyMsg').innerHTML = ''; $('bReplyMsg').innerHTML = ''; $('pbipMsg').innerHTML = ''; $('pbipPickWrap').hidden = true;
@@ -2650,11 +2699,13 @@ function init(){
     if (st) {
       $('qName').value = st.name || '';
       ['tab', 'audience', 'exReply', 'clReply', 'mode', 'mBatch', 'bBatch', 'bTitle'].forEach(k => { if (typeof st[k] === 'string') state[k] = st[k]; });
+      if (SIZES[st.size]) state.size = st.size;
+      if (Array.isArray(st.mLastBiz)) state.mLastBiz = st.mLastBiz;
       ['mDone', 'mAsked', 'mPick', 'bDone', 'bAsked'].forEach(k => { if (st[k] && typeof st[k] === 'object') state[k] = st[k]; });
       if (Array.isArray(st.mLastBatch)) state.mLastBatch = st.mLastBatch;
       if (Array.isArray(st.bLast)) state.bLast = st.bLast;
       if (st.opts) state.opts = Object.assign(DEFAULT_OPTS(), st.opts);
-      ['exNotes', 'exSummary', 'mNotes', 'mSummary', 'bBehind', 'bSteps'].forEach(k => { if (typeof st[k] === 'boolean') state[k] = st[k]; });
+      ['exNotes', 'exSummary', 'mNotes', 'mSummary', 'mBoth', 'bBehind', 'bSteps'].forEach(k => { if (typeof st[k] === 'boolean') state[k] = st[k]; });
     }
     // never carry the sample replies into real work
     if ((saved || '').trim() !== EX_QUERY) { if (state.exReply === EX_EXPLAIN) state.exReply = ''; if (state.clReply === EX_CLEAN) state.clReply = ''; }
@@ -2744,6 +2795,8 @@ function init(){
   $('mAllOn').addEventListener('click', () => pickAll(true));
   $('mAllOff').addEventListener('click', () => pickAll(false));
   $('mBatch').addEventListener('change', () => { state.mBatch = $('mBatch').value; renderMQueue(); persist(); });
+  $('mBoth').addEventListener('change', () => { state.mBoth = $('mBoth').checked; renderMQueue(); renderBiz(); persist(); });
+  ['mSize', 'bSize'].forEach(id => $(id).addEventListener('change', () => { state.size = $(id).value; syncControls(); renderMQueue(); renderBiz(); persist(); }));
   $('mNotes').addEventListener('change', () => { state.mNotes = $('mNotes').checked; renderMResults(); persist(); });
   $('mSummary').addEventListener('change', () => { state.mSummary = $('mSummary').checked; renderMResults(); persist(); });
   // Step 4 and Step 5 replies can go in either box (or all in one paste): each kind of block goes to its own step
@@ -2752,7 +2805,8 @@ function init(){
     const m = own === 'm' ? hasM || !hasB : hasM, bz = own === 'b' ? hasB || !hasM : hasB;
     let ok = false;
     if (m) ok = addMReply(t) || ok;
-    if (bz) ok = addBReply(t) || ok;
+    if (bz) ok = addBReply(t, own === 'm' && state.mLastBiz.length ? state.mLastBiz : null) || ok;
+    else if (own === 'm' && m && state.mLastBiz.length) state.mLastBiz.forEach(n => { state.bAsked[n] = (state.bAsked[n] || 0) + 1; });
     const note = own === 'm' ? (bz ? 'The table explanations in it were added to Step 5.' : '') : (m ? 'The step comments in it were added to Step 4.' : '');
     const box = own === 'm' ? $('mReplyMsg') : $('bReplyMsg');
     if (own === 'm' && !m) box.innerHTML = msg('info', 'This reply is the business explanation, so it was added in Step 5.');

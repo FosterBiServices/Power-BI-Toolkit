@@ -52,9 +52,21 @@ const { chromium } = require('playwright');
     return 'Here is the first reply:\n' + mr(['T5', 'T6']) + '\n\nAnd the next:\n' + mr(['T7', 'T8']) + '\n\n' + br;
   });
   await p.fill('#mReply', all); await p.click('#mAdd');
-  console.log('all in Step 4:', (await p.locator('#mProgress').innerText()).replace(/\s+/g, ' '), '(expect 9 of 11: Staging is ticked too) |', await biz(), '(expect 2 of 10) |', (await p.locator('#mReplyMsg').innerText()).replace(/\n/g, ' '));
+  console.log('all in Step 4:', (await p.locator('#mProgress').innerText()).replace(/\s+/g, ' '), '(expect 4 more than before: Staging is ticked too) |', await biz(), '(expect 2 of 10) |', (await p.locator('#mReplyMsg').innerText()).replace(/\n/g, ' '));
   const t9 = await p.evaluate(() => '```\n@@@ SUMMARY @@@\nQUERY: T9\nTEXT: s\n@@@ END @@@\n' + state.m.items.find(i => i.name === 'T9').q.steps.map(s => '@@@ STEP @@@\nQUERY: T9\nNAME: ' + s.name + '\nCOMMENT: c\n@@@ END @@@').join('\n') + '\n```');
   await p.fill('#bReply', t9); await p.click('#bAdd');
-  console.log('Step 4 reply in Step 5:', (await p.locator('#mProgress').innerText()).replace(/\s+/g, ' '), '(expect 10 of 11) |', await p.locator('#bReplyMsg').innerText());
+  console.log('Step 4 reply in Step 5:', (await p.locator('#mProgress').innerText()).replace(/\s+/g, ' '), '(expect one more) |', await p.locator('#bReplyMsg').innerText());
+  // one prompt for everything: every ticked query with its business explanation, the reply asked for as a file
+  await p.evaluate(() => document.getElementById('clearYes').click());
+  await p.fill('#mInput', exp);
+  await p.selectOption('#mSize', 'all');
+  const one = await p.locator('#mPromptView').innerText();
+  console.log('one prompt:', await p.locator('#mPromptTitle').innerText(), '| queries', (one.match(/## STARTING POINT/g) || []).length, '(expect 11) | TABLE asks', (one.match(/write a TABLE block for/g) || []).length, '(expect 10) | file reply:', /downloadable \.txt file/.test(one), '| Step 5 size synced:', await p.inputValue('#bSize'));
+  console.log('size note:', (await p.locator('#mSizeMsg').innerText()).slice(0, 60), '| Step 5:', await p.locator('#bQueueMsg').innerText());
+  const fileReply = await p.evaluate(() => state.m.items.filter(i => i.q && i.q.steps.length).map(i => '@@@ SUMMARY @@@\nQUERY: ' + i.name + '\nTEXT: s\n@@@ END @@@\n' + i.q.steps.map(s => '@@@ STEP @@@\nQUERY: ' + i.name + '\nNAME: ' + s.name + '\nCOMMENT: c\n@@@ END @@@').join('\n')
+    + (i.type === 'table' ? '\n@@@ TABLE @@@\nTABLE: ' + i.name + '\nPURPOSE: p.\nSOURCE: s.\nROW: r.\nSTEPS:\n- x\nCHECK: None.\n@@@ END @@@' : '')).join('\n'));
+  await p.setInputFiles('.suite-reply input[type=file] >> nth=' + await p.evaluate(() => [...document.querySelectorAll('.suite-reply')].findIndex(r => r.nextElementSibling && r.nextElementSibling.id === 'mReply')), { name: 'reply.txt', mimeType: 'text/plain', buffer: Buffer.from(fileReply) });
+  await p.waitForTimeout(300);
+  console.log('file reply (no code block):', (await p.locator('#mProgress').innerText()).replace(/\s+/g, ' '), '(expect 11 of 11) |', await biz(), '(expect 10 of 10) |', await p.locator('#mQueueMsg').innerText());
   console.log('errors', errs); await b.close();
 })();

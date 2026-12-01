@@ -191,41 +191,71 @@ function analyzeModel(list){
 
 /* ---------- whole model: batched explain prompt ---------- */
 // batch: [{ name, type, code, q, steps: [names to comment], summary: bool }]
+// batch items: { name, type, code, q, steps, summary, biz } where biz ({ sources, uses }) also asks for the business explanation
+// (a TABLE block, as in Step 5), so one reply fills Step 4 and Step 5
 function modelExplainPrompt(batch, o){
-  const opts = Object.assign({ audience: 'mixed' }, o || {});
-  const L = [];
-  L.push('You are explaining Power Query (M) queries from one Power BI model. For each query below, write a short comment for each listed step' + (batch.some(b => b.summary) ? ', and a summary where asked' : '') + '.');
+  const opts = Object.assign({ audience: 'mixed', title: '' }, o || {});
+  const L = [], anySum = batch.some(b => b.summary), anyBiz = batch.some(b => b.biz), anySteps = batch.some(b => b.steps.length || b.summary);
+  L.push('You are explaining Power Query (M) queries from one Power BI model. For each query below, write a short comment for each listed step' + (anySum ? ', and a summary where asked' : '') + (anyBiz ? ', and for each table marked for business readers, a plain-language explanation of it' : '') + '.');
   L.push('');
   L.push('## TASK');
-  L.push('Comment the listed steps of each query under STARTING POINT' + (batch.some(b => b.summary) ? ', and write a summary where asked' : '') + '.');
-  L.push('');
-  L.push('## RULES: how to write the comments');
-  if (opts.audience === 'business') L.push('- Audience: report authors who don’t read M. Say what the step does to the data in plain words, not how the function works.');
-  else L.push('- Audience: people who maintain the queries. Say what the step does and, where it isn’t obvious, why it matters.');
-  L.push('- One sentence per step, at most 120 characters. Start with a verb: "Keeps rows where...", "Renames...".');
-  L.push('- Be specific: name the columns, values and conditions from the code. When a step uses another query, name it.');
-  L.push('- If a step looks wrong, unnecessary or risky, add a NOTE line saying why, briefly. Otherwise leave NOTE out.');
-  L.push('- SUMMARY: 2 to 4 sentences: where the data comes from, the main changes, and what one row of the result is.');
+  if (anyBiz) {
+    L.push('For the queries under STARTING POINT:');
+    if (anySteps) L.push('1. Comment the listed steps of each query' + (anySum ? ', and write a summary where asked' : '') + ' (STEP and SUMMARY blocks).');
+    L.push((anySteps ? '2. ' : '1. ') + 'For each table marked “Explain it for business readers”, explain in plain words what data it holds, where it comes from, and what is done to it before it reaches the reports (one TABLE block).');
+  } else L.push('Comment the listed steps of each query under STARTING POINT' + (anySum ? ', and write a summary where asked' : '') + '.');
+  if (anyBiz) {
+    L.push('');
+    L.push('## CONTEXT');
+    if (opts.title) L.push('- Model or report: ' + opts.title);
+    L.push('- The TABLE blocks are for business readers who use the reports but don’t work in Power BI. They know the business, not the tools.');
+  }
+  if (anySteps) {
+    L.push('');
+    L.push('## RULES: how to write the comments');
+    if (opts.audience === 'business') L.push('- Audience: report authors who don’t read M. Say what the step does to the data in plain words, not how the function works.');
+    else L.push('- Audience: people who maintain the queries. Say what the step does and, where it isn’t obvious, why it matters.');
+    L.push('- One sentence per step, at most 120 characters. Start with a verb: "Keeps rows where...", "Renames...".');
+    L.push('- Be specific: name the columns, values and conditions from the code. When a step uses another query, name it.');
+    L.push('- If a step looks wrong, unnecessary or risky, add a NOTE line saying why, briefly. Otherwise leave NOTE out.');
+    L.push('- SUMMARY: 2 to 4 sentences: where the data comes from, the main changes, and what one row of the result is.');
+  }
+  if (anyBiz) {
+    L.push('');
+    L.push('## RULES: the business explanation (TABLE blocks)');
+    BIZ_RULES.forEach(r => L.push(r));
+  }
   L.push('');
   L.push('## REPLY FORMAT (a template: replace the placeholder text with your answer)');
-  L.push('Put your ENTIRE answer inside ONE code block. Write nothing before or after the code block. Every block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed:');
+  if (!anyBiz) L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' Every block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed:');
+  else L.push((opts.fileReply ? FILE_REPLY : CODE_REPLY) + ' ' + (anySteps ? 'Every SUMMARY and STEP block starts with the QUERY line, using the query name exactly as given. Use each step name exactly as listed' : '') + (anyBiz ? (anySteps ? '. ' : '') + 'One TABLE block per table marked for business readers, using the table name exactly as given' : '') + ':');
   L.push('');
-  L.push('@@@ SUMMARY @@@');
-  L.push('QUERY: Query name');
-  L.push('TEXT: Two to four sentences.');
-  L.push('@@@ END @@@');
-  L.push('@@@ STEP @@@');
-  L.push('QUERY: Query name');
-  L.push('NAME: Step name');
-  L.push('COMMENT: One sentence.');
-  L.push('NOTE: Only if the step looks wrong or risky.');
-  L.push('@@@ END @@@');
+  if (anySteps) {
+    L.push('@@@ SUMMARY @@@');
+    L.push('QUERY: Query name');
+    L.push('TEXT: Two to four sentences.');
+    L.push('@@@ END @@@');
+    L.push('@@@ STEP @@@');
+    L.push('QUERY: Query name');
+    L.push('NAME: Step name');
+    L.push('COMMENT: One sentence.');
+    L.push('NOTE: Only if the step looks wrong or risky.');
+    L.push('@@@ END @@@');
+  }
+  if (anyBiz) BIZ_TEMPLATE.forEach(r => L.push(r));
   batch.forEach((b, i) => {
     L.push('');
     L.push('## STARTING POINT: query ' + (i + 1) + ': ' + b.name + ' (' + (TYPE_LABEL[b.type] || 'query').toLowerCase() + ')');
-    L.push(b.summary ? 'Write a SUMMARY for this query.' : 'No summary needed.');
-    L.push('Steps to comment:');
-    b.steps.forEach((n, k) => { const s = b.q.steps.find(x => x.name === n); L.push((k + 1) + '. ' + n + (s && s.fn ? ' (' + s.fn + ')' : '')); });
+    if (b.steps.length || b.summary) {
+      L.push(b.summary ? 'Write a SUMMARY for this query.' : 'No summary needed.');
+      L.push('Steps to comment:');
+      b.steps.forEach((n, k) => { const s = b.q.steps.find(x => x.name === n); L.push((k + 1) + '. ' + n + (s && s.fn ? ' (' + s.fn + ')' : '')); });
+    } else if (anySteps) L.push('No step comments or summary needed.');
+    if (b.biz) {
+      L.push('Explain it for business readers: write a TABLE block for “' + b.name + '”.');
+      if (b.biz.sources.length) L.push('Data read from: ' + b.biz.sources.join('; '));
+      if (b.biz.uses.length) L.push('Uses: ' + b.biz.uses.join('; '));
+    }
     L.push('Code:');
     L.push(b.code.trim());
   });

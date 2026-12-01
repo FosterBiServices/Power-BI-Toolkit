@@ -274,6 +274,7 @@ through both.
   Documentation wrapper (fxTests.pq, 45 checks).
 
 - Prompt files in Copilot (attaching the downloaded prompt; Copilot's file reply).
+- Power Query Explainer's One prompt for everything on a big model (33 tables): whether Copilot writes the whole reply file or stops partway.
 - Power Query Writer's Columns box: what Power Query's newer **Copy preview data** pastes (it replaced Copy Entire Table; the
   owner said it doesn't paste as expected). `PW.parseColumns` now also takes commas or semicolons with quoted cells and drops
   a leading row-number column (`pwcolstest.js`), and the page offers a names-and-types step (`COL_STEP`, Table.Schema Kind
@@ -372,7 +373,11 @@ THAT ALREADY EXIST (after any typed ones). A model arriving on an empty page sta
 Power Query Explainer's Whole model: Step 5 (the business document, its prompts and progress) covers only the tables ticked in
 Step 2 (`bTables`; settings and helper queries are the ones those tables use, `businessDoc` `only`). Replies go to their own step
 whichever box they're pasted in (`@@@ STEP/SUMMARY` to Step 4, `@@@ TABLE` to Step 5), several at once too. A batch smaller than
-the chosen size because of the 14,000-character limit (`LONG_PROMPT`) says so. Check: `pqticktest.js`.
+the chosen size because of the prompt size limit says so. Step 3's prompts also ask for the business explanation (TABLE blocks) of
+each ticked table that still needs one (`mBoth`, on by default; `bNeeds`), so one reply fills Steps 4 and 5; Step 5 then only asks
+for what Step 3 can't cover. **Prompt size** (`state.size`, shared by Steps 3 and 5): Standard (14,000 characters, `LONG_PROMPT`),
+Large (40,000, sent as a file) or One prompt for everything (no limit, every ticked query in one prompt that asks for the reply as
+one downloadable .txt file, opened with Open a reply file; the owner's design for big models, Dec 2026). Check: `pqticktest.js`.
 Power Query Explainer's Whole model offers **From your saved model** (`sharedQueries`), and a pasted model export with Query rows
 is read as its own list. Check: `pwsharedtest.js`.
 
