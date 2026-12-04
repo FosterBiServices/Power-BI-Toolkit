@@ -38,6 +38,7 @@ ul.qs{margin:4px 0 6px 18px;padding:0}
 a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .codebox-bar .r{display:flex;gap:6px;flex-wrap:wrap}
 .recipes{display:flex;flex-direction:column;gap:8px}
+@media (min-width:1100px){.recipes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
 .recipe{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--surface)}
 .recipe>.opts{margin:0}
 .recipe .rbody{display:flex;flex-direction:column;gap:8px;margin:8px 0 2px 24px}
