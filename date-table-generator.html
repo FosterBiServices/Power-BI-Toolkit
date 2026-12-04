@@ -1559,7 +1559,12 @@ init();
       + '.suite-next{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;border-top:1px solid var(--line);padding-top:16px;margin-top:8px}.suite-next-h{flex-basis:100%;font-family:var(--cond,var(--font-display,inherit));font-weight:600;font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}'
       + '.suite-next a{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:8px;padding:10px 14px}.suite-next a:hover{border-color:var(--accent)}.suite-next a b{color:var(--accent);font-family:var(--cond,var(--font-display,inherit));font-size:16px}.suite-next a span{font-size:13.5px;color:var(--muted)}'
       + '.suite-file{margin-top:8px}.suite-msg{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:14px}.suite-msg .btn{flex:none}'
-      + '.suite-reply{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0}.suite-reply .btn{padding:4px 10px;font-size:13px}.suite-ok{color:var(--ok)}.suite-err{color:var(--err)}';
+      + '.suite-reply{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0}.suite-reply .btn{padding:4px 10px;font-size:13px}.suite-ok{color:var(--ok)}.suite-err{color:var(--err)}'
+      // Desktop first: most people use the toolkit in a desktop browser, so wide screens get a wider page,
+      // taller code and reply boxes, and more room in the banner. Phones keep each page's own small-screen rules.
+      + '@media (min-width:1100px){.wrap{max-width:1360px;padding-inline:clamp(24px,3vw,40px)}'
+      + '.brandbar .lede{max-width:78ch}.step{padding:22px 26px}.step-head p,ol.how{max-width:82ch}.note{max-width:86ch}}'
+      + '@media (min-width:1100px) and (min-height:820px){pre.tall{max-height:min(640px,62vh)}pre.short{max-height:min(380px,40vh)}textarea.big{min-height:240px}textarea.mid{min-height:160px}}';
     document.head.appendChild(st);
   }
   // Navigation back to the home page and across tools

@@ -52,7 +52,9 @@ prompt the user takes to Copilot, then check the reply pasted back. Nothing call
 - Leave out anything Power BI already does well by default. Two tools were dropped for this
   reason: Visual Interactions (there's a default setting) and a Performance Analyzer reader.
 - Ask before changing anything when the owner says to confirm first.
-- Plain, short UI text. Mobile: no horizontal scroll at 390px wide.
+- Plain, short UI text. **Desktop first** (the owner: most people use it in a desktop browser): suite.js widens every
+  page to 1360px from 1100px wide, with taller code and reply boxes; lay out new controls to use that width (grids, two
+  columns) and check at 1366 and 1920. Mobile still works: no horizontal scroll at 390px wide.
 
 ## How the site is built
 
