@@ -111,7 +111,11 @@ Things to know:
   3... take the coach names first in a seed-shuffled order, then the rest, then mixed first and last names. In the DAX each
   name list is one `|` text read with PATHITEM (functions `...Character.FullName` / `...Character.Gender` in DAX functions mode; `Name` can't be a
   segment of a function name, Desktop reads it as a keyword, found Nov 2026).
-  Masking gives the n-th person the n-th character the same way. Mask mode's **Remove column** (`drop`) leaves a column out of
+  Masking gives the n-th person the n-th character the same way. Masking never fakes a blank: empty cells stay empty and blank-like text (NULL, N/A, -,
+  (blank), Excel errors; `SDM.isNil`) stays as written, and is left out of column guesses, links and labels (the owner
+  mirrors the shape of real incoming data). The same original always gets the same fake value: names, companies, cities,
+  addresses, phones and emails across every column and file; IDs and labels within a column and its linked columns.
+  Check: `sdblanktest.js`. Mask mode's **Remove column** (`drop`) leaves a column out of
   the download (columns added in Power Query), and never decides what its linked columns become. Check: `sdnamestest.js`.
   DAX rules found in Desktop: `key` can't be a function parameter name (hence `row_key`), and a
   TRUE/FALSE column can't hold BLANK (it turns FALSE), so boolean columns use `and(...)`, never
