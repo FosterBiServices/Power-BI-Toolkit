@@ -69,6 +69,7 @@
             <li><b>Scale numbers</b>: the whole column is multiplied by a hidden factor, with a little noise per value, so totals and trends keep their shape. Totals that should add up across columns won&rsquo;t exactly.</li>
             <li><b>Remove column</b>: the column isn&rsquo;t in the download at all. Use it for columns added in Power Query or Excel, so the masked file looks like the raw source. Linked columns in other tables stay.</li>
             <li><b>Shift dates</b>: every date in every file moves by the same hidden number of whole weeks, so weekdays, gaps and seasons stay true.</li>
+            <li><b>Blanks</b>: an empty cell stays empty, and a cell that only says there&rsquo;s no value (<code>NULL</code>, <code>N/A</code>, <code>-</code>, <code>(blank)</code>, <code>#N/A</code>) stays exactly as it is, whatever the column&rsquo;s choice, so the file keeps the shape of your real data.</li>
           </ul>
         </div>
       </details>
