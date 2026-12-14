@@ -3,7 +3,8 @@
    { k: 'num'|'date'|'tdate'|'text'|'bool'|'empty', v, z } (z: the Excel number format; tdate: a date
    written as text, with its pattern in p). Columns that are linked share one set of fake values, so
    keys still match after masking. Names, companies, emails, phones, cities and addresses use one set
-   of fake values across every table, so the same original always gets the same fake value. */
+   of fake values across every table, so the same original always gets the same fake value. Empty cells
+   and blank-like text (NULL, N/A, -, Excel errors: isNil) are never faked. */
 const SDM = (() => {
   const L = SD.LISTS;
   const STREETS = ['Maple', 'Oak', 'Cedar', 'Elm', 'Pine', 'Lake', 'Hill', 'Park', 'River', 'Church', 'Mill', 'Spring', 'Ridge', 'Meadow', 'Forest', 'Sunset', 'Highland', 'Willow', 'Valley', 'Main'];
@@ -19,6 +20,10 @@ const SDM = (() => {
   const pickOf = (r, list) => list[Math.floor(r() * list.length)];
 
   /* reading cell values */
+  // blank-like text a source uses for a missing value (NULL, N/A, -, (blank), Excel errors): kept exactly as it is,
+  // never faked, and left out of column guesses, links and labels, like an empty cell
+  const NIL_RE = /^\s*(null|\(null\)|<null>|nul|nil|none|\(none\)|n\/?a|#n\/a|nan|-+|\(blank\)|#(null!|value!|ref!|div\/0!|num!|name\?|spill!|calc!|getting_data))\s*$/i;
+  const isNil = c => !c || c.k === 'empty' || (c.k === 'text' && NIL_RE.test(String(c.v)));
   const keyOf = c => c.k === 'empty' ? '' : c.k === 'text' ? String(c.v).trim().toLowerCase() : String(c.v);
   const textOf = c => c.k === 'empty' ? '' : c.k === 'tdate' || c.k === 'text' ? String(c.v) : c.k === 'date' ? SD.ymd(c.v).join('-') : String(c.v);
   const NUM_RE = /^\s*-?(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?\s*$/;
@@ -68,7 +73,7 @@ const SDM = (() => {
   const PERSONV = /^[A-Z][a-z'\-]+(\s[A-Z]\.?)?(\s[A-Z][a-z'\-]+){1,2}$|^[A-Z][a-z'\-]+,\s?[A-Z][a-z'\-]+$/;
   const KEEPH = /^(year|month|quarter|week|day|fy|fiscal|period|qtr|yr|mth|hour|age)\b/i;
   function profile(table, c){
-    const cells = table.rows.map(r => r[c] || { k: 'empty' }), filled = cells.filter(x => x.k !== 'empty');
+    const cells = table.rows.map(r => r[c] || { k: 'empty' }), filled = cells.filter(x => !isNil(x));
     const n = filled.length, by = k => filled.filter(x => x.k === k).length;
     const distinct = new Set(filled.map(keyOf)).size;
     const texts = filled.filter(x => x.k === 'text').map(x => String(x.v).trim());
@@ -106,7 +111,7 @@ const SDM = (() => {
       if (['date', 'blank', 'email', 'phone', 'address'].includes(tr)) return;
       const p = profile(t, c); if (p.distinct < 2) return;
       if (tr === 'scale' && !(p.ints)) return;
-      const set = new Set(t.rows.map(r => r[c]).filter(x => x && x.k !== 'empty').map(keyOf));
+      const set = new Set(t.rows.map(r => r[c]).filter(x => !isNil(x)).map(keyOf));
       cols.push({ t: t.id, c, h: normHead(h).replace(/(id|key|code|no|number|name)$/, '') || normHead(h), set, uniq: p.ratio >= 0.95, tr });
     }));
     const out = [];
@@ -207,7 +212,7 @@ const SDM = (() => {
     tables.forEach(t => t.headers.forEach((h, c) => { const id = g[t.id + ':' + c], tr = settings.treats[t.id][c]; if (tr === 'drop') return; if (!gTreat[id] || (gTreat[id] === 'keep' && tr !== 'keep')) gTreat[id] = tr; }));
     // group facts: shared prefix for IDs, order of first appearance and a header for labels
     const gVals = {}, gHead = {};
-    tables.forEach(t => t.headers.forEach((h, c) => { const id = g[t.id + ':' + c]; if (settings.treats[t.id][c] === 'drop') return; if (!gHead[id]) gHead[id] = String(h || 'Item').replace(/[\s_\-]*(id|key|code|name|no)$/i, '').trim() || String(h); const arr = gVals[id] = gVals[id] || []; t.rows.forEach(r => { const x = r[c]; if (x && x.k !== 'empty') arr.push(x); }); }));
+    tables.forEach(t => t.headers.forEach((h, c) => { const id = g[t.id + ':' + c]; if (settings.treats[t.id][c] === 'drop') return; if (!gHead[id]) gHead[id] = String(h || 'Item').replace(/[\s_\-]*(id|key|code|name|no)$/i, '').trim() || String(h); const arr = gVals[id] = gVals[id] || []; t.rows.forEach(r => { const x = r[c]; if (!isNil(x)) arr.push(x); }); }));
     const gPrefix = {}, gOrder = {};
     Object.keys(gVals).forEach(id => {
       if (gTreat[id] === 'id') gPrefix[id] = sharedPrefix(gVals[id].map(x => x.k === 'num' ? null : textOf(x)).filter(x => x !== null).concat(gVals[id].some(x => x.k === 'num') ? [0] : []));
@@ -220,10 +225,11 @@ const SDM = (() => {
       const dec = t.headers.map((h, c) => { let d = 0; t.rows.forEach(r => { const x = r[c]; if (x && x.k === 'num' && !Number.isInteger(x.v)) { const s = String(x.v).split('.')[1] || ''; d = Math.max(d, Math.min(4, s.length)); } }); return d; });
       const personCol = tr.indexOf('person');
       const rows = t.rows.map((row, ri) => {
-        const fakePerson = personCol >= 0 && row[personCol] && row[personCol].k === 'text' ? F.person(String(row[personCol].v)) : null;
+        const fakePerson = personCol >= 0 && row[personCol] && row[personCol].k === 'text' && !isNil(row[personCol]) ? F.person(String(row[personCol].v)) : null;
         return t.headers.map((h, c) => {
           const x = row[c] || { k: 'empty' }, id = g[t.id + ':' + c];
-          if (x.k === 'empty') return x;
+          // blanks stay blank, and NULL, N/A and the like stay exactly as the source wrote them
+          if (isNil(x)) return x;
           switch (tr[c]) {
             case 'keep': return x;
             case 'blank': return { k: 'empty' };
@@ -262,5 +268,5 @@ const SDM = (() => {
     if (x.k === 'num') return x.v.toLocaleString(undefined, { maximumFractionDigits: 4 });
     return String(x.v);
   }
-  return { TREATS, TREAT_NAME, fromText, fixDateOrder, detect, profile, suggestLinks, groups, run, show, formatTextDate, parseTextDate, hash, rng, keyOf };
+  return { TREATS, TREAT_NAME, fromText, fixDateOrder, detect, profile, suggestLinks, groups, run, show, formatTextDate, parseTextDate, hash, rng, keyOf, isNil };
 })();
